@@ -4,6 +4,36 @@ Changelog
 
 (unreleased)
 ------------
+- Docs: animated workflow GIF for index.md hero Refs #118. [Paul
+  Magister]
+- Ci: run the full browser suite on every push Refs #117. [Copilot, Paul
+  Magister]
+
+  Run make testall in Linux CI after installing Chromium and Firefox, and fail CI if browser dependencies are unavailable. Replace the load-sensitive wall-clock threshold with a deterministic candidate-search budget.
+- Feat(cache): expire stale page previews Refs #116. [Copilot, Paul
+  Magister]
+
+  Align immutable asset caching with a 30-day retention window. Prune expired superseded assets daily while preserving current keys and leased in-flight responses.
+- Perf(render): reuse resolved assignment data Refs #115. [Copilot, Paul
+  Magister]
+
+  Resolve export warnings and render inputs from one batched photo/source-root lookup per page. Benchmark preparation cost and enforce constant query count.
+- Refactor(project): separate page editing workflows Refs #114.
+  [Copilot, Paul Magister]
+- Feat(gui): compact project tiles and regroup settings layout Refs
+  #113. [Paul Magister]
+
+  - Show up to five project tiles per row and tighten card spacing/fonts.
+  - Calendar settings: stack the four checkboxes and place Language and
+    Holiday countries in a right-hand column; bold the Language label.
+  - Map settings: move Minimal map extension and Map size to the right of
+    the Local map radio group.
+  - Stack both split groups below 1000px.
+
+
+2.0.6 (2026-11-23)
+------------------
+- Docs: Update HISTORY.md for release 2.0.6. [Paul Magister]
 - Fix(settings): align Save/Cancel in sticky header, simplify app
   settings save Refs #109. [Paul Magister]
 - Style(tests): apply ruff formatting Refs #107, #108, #109, #110, #112.
