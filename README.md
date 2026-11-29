@@ -13,7 +13,7 @@ book - locally, privately and without a cloud account.**
 [![PyPI](https://img.shields.io/pypi/v/Photo-Composition-Designer)](https://pypi.org/project/Photo-Composition-Designer/)
 [![Downloads](https://pepy.tech/badge/Photo-Composition-Designer)](https://pepy.tech/project/Photo-Composition-Designer/)
 
-![The local Photo-Composition-Designer editor](docs/_static/img/gui_main.png)
+![The local Photo-Composition-Designer editor](docs/_static/img/gui_workflow.gif)
 
 ## ✨ Features
 
