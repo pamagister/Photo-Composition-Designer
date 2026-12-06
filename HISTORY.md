@@ -4,6 +4,108 @@ Changelog
 
 (unreleased)
 ------------
+- Feat(gui): optional per-edge preview trim for print provider Refs
+  #130. [Paul Magister]
+
+  Add a global preview_trim_mm setting (default 0) that crops the on-screen
+  preview at display time without touching the cached previews or the export.
+  The trim is a display-only concern and lives in GuiSettings so the output
+  profile hash, preview cache keys and the full-resolution export stay
+  unchanged.
+- Fix(calendar): start calendar on configured date with title page.
+  [Paul Magister]
+
+  When a title page is enabled it now occupies the week before the configured calendar start, so the first real calendar page begins on the configured date instead of one week later. The settings and new-project labels are renamed from "First page start date" to "Calendar start date" to match the new semantics.
+- Feat(settings): show field explanations as tooltips Refs #129. [Paul
+  Magister]
+
+  Move the calendar side margin explanation into a native title tooltip and add concise tooltips to the remaining margins/layout and map detail fields, matching the export page style.
+- Feat(settings): allow fractional millimetre layout values. [Paul
+  Magister]
+
+  Slot spacing and the layout margins (top, bottom, side, calendar side)
+  were restricted to whole millimetres: the browser number inputs defaulted
+  to step=1 and the backend coerced the values to int. Allow fractional
+  millimetres (e.g. 1.5 mm) by using step="0.1" on the inputs and parsing
+  the fields as floats end to end. Rendering already converts millimetres
+  to pixels via mm_to_px, which accepts floats.
+
+  New defaults: slot spacing 1.5 mm, side margin 2 mm.
+- Feat(export): add continuous-flip PDF page order for top-bound
+  calendars Refs #128. [Paul Magister]
+
+  Reorder PDF pages for double-sided top-bound printing so the calendar can be
+  flipped continuously: all front pages in order, then all back pages after a
+  single 180 degree turn. Add a "Continuous-flip page order (PDF)" checkbox with
+  an explanatory tooltip to the export dialog and wire it through the export
+  route. Individual JPG pages remain in project order.
+- Feat(settings): add absolute calendar side margin Refs #127. [Paul
+  Magister]
+
+  Add a second, absolute side margin for the calendar area that is measured from the page edge and independent of the photo side margin. It positions the calendar strip text, local map and page description so they survive the ~3 mm print trim, while photos keep using the side margin and stay borderless.
+
+  New defaults: side margin 1 mm, calendar side margin 5 mm. Move the rounded-corners and page-description toggles onto their own row.
+- Fix(preview): resolve anniversaries path live in worker Refs #126.
+  [Paul Magister]
+- Perf(preview): cache the collage layer independently of the calendar
+  Refs #125. [Paul Magister]
+
+  The preview cache key includes the anniversaries signature, so editing
+  anniversaries.ini invalidated every page preview and forced a full re-render
+  (photo decode + resize dominate). Split the composer into prepare /
+  render_collage / compose and cache the collage layer on disk under a key that
+  omits anniversaries. A calendar-only change now reuses the cached collage and
+  only re-renders the cheap calendar, map and description before compositing.
+
+  The single-image preview API, background worker, frontend and full-resolution
+  export path are unchanged; export output stays byte-identical. The collage
+  cache lives under preview_dir/collage and follows the same 30-day,
+  current-key-preserving cleanup as page previews.
+- Add _version to gitignore. [Paul Magister]
+- Fix(detector): persist detection cache under app cache dir Refs #124.
+  [Paul Magister]
+- Feat(editor): insert or delete individual calendar pages Refs #123.
+  [Paul Magister]
+- Feat(distribute): context-aware mode and strategy controls Refs #122.
+  [Paul Magister]
+
+  The form always showed every strategy plus the photo-count range and seed
+  field, so invalid mode/strategy combinations could be selected and only
+  failed on preview. The data-show-for-mode attribute was dead code.
+
+  Add distribution.js (delegated and re-applied after htmx swaps) that keeps
+  only valid strategies selectable, shows the range only in best mode and the
+  seed only for random strategies, and auto-selects a valid strategy when the
+  mode changes. Rename the date strategies for clarity.
+- Feat(distribute): random variable photo count per page Refs #121.
+  [Paul Magister]
+
+  Add a random_grouped strategy (best mode) that draws one random photo count
+  per page from the selected range and fills pages with the best remaining
+  photos, keeping same-day photos together where possible via the date-aware
+  partition. Pages are switched to Automatic and the effective seed is carried
+  from preview to apply so a fresh (unseeded) preview can still be confirmed.
+
+  Extend partition_by_date with optional per-page target sizes and expose the
+  strategy in the distribution UI.
+- Fix(distribute): apply proposal with object detection enabled Refs
+  #120. [Paul Magister]
+
+  The preview endpoint built the proposal without the object detector while
+  the apply endpoint used it. Object-aware importance ranking changes the
+  selected photos in best mode, so the preview and apply digests differed and
+  the confirmation was rejected as out-of-date, leaving pages empty.
+
+  Thread the detector through the preview, initial page and apply response so
+  both sides compute the same proposal. Add a regression test asserting the
+  preview runs the detector and the confirmation persists.
+- Feat(layouts): add large-photo layouts with four edge tiles Refs #119.
+  [Paul Magister]
+
+
+2.1.0 (2026-11-29)
+------------------
+- Docs: Update HISTORY.md for release 2.1.0. [Paul Magister]
 - Docs: animated workflow GIF for index.md hero Refs #118. [Paul
   Magister]
 - Ci: run the full browser suite on every push Refs #117. [Copilot, Paul
