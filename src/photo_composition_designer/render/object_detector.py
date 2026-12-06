@@ -10,6 +10,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
+from photo_composition_designer.core.appdata import cache_dir as app_cache_dir
 from photo_composition_designer.core.logging_utils import get_logger, initialize_logging
 from photo_composition_designer.core.model_assets import resolve_yolo_model_path
 
@@ -299,6 +300,10 @@ def build_object_detector(
     model path is configured, the file is missing, or the model cannot be
     loaded; rendering then falls back to plain geometric cropping.
 
+    The per-image detection cache is stored under the application cache
+    directory (``cache_dir/detector``) instead of the system temp directory so
+    results survive process restarts and temp-directory cleanup.
+
     Args:
         enabled: Whether object detection is switched on globally.
         model_path: Filesystem path to the YOLO ONNX model.
@@ -315,7 +320,7 @@ def build_object_detector(
 
     logger = get_logger("base")
     try:
-        return ObjectDetector(model_path=str(path))
+        return ObjectDetector(model_path=str(path), cache_dir=app_cache_dir() / "detector")
     except Exception:
         logger.warning("Failed to load object detection model at %s", path, exc_info=True)
         return None
