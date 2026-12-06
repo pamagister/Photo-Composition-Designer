@@ -349,6 +349,81 @@ def test_best_mode_selects_about_page_count_times_target(tmp_path: Path) -> None
     assert proposal.reset_layouts is True
 
 
+def test_best_mode_random_grouped_varies_counts_within_range(tmp_path: Path) -> None:
+    database, distribution, _editing, project = _setup(
+        tmp_path, page_count=10, photo_count=60, auto_layout=True
+    )
+    proposal = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=7, best_range="2-5"
+    )
+
+    counts = [len(group) for group in proposal.pages]
+    assert all(2 <= count <= 5 for count in counts)
+    assert len(set(counts)) > 1
+    assert proposal.reset_layouts is True
+    assert proposal.seed == 7
+
+
+def test_random_grouped_is_reproducible_and_seed_sensitive(tmp_path: Path) -> None:
+    database, distribution, _editing, project = _setup(
+        tmp_path, page_count=10, photo_count=60, auto_layout=True
+    )
+    first = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=7, best_range="2-5"
+    )
+    repeat = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=7, best_range="2-5"
+    )
+    other = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=8, best_range="2-5"
+    )
+
+    assert first.pages == repeat.pages
+    assert distribution.digest(first) == distribution.digest(repeat)
+    assert distribution.digest(first) != distribution.digest(other)
+
+
+def test_random_grouped_draws_a_seed_when_left_unset(tmp_path: Path) -> None:
+    database, distribution, _editing, project = _setup(
+        tmp_path, page_count=4, photo_count=40, auto_layout=True
+    )
+    proposal = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=None, best_range="2-5"
+    )
+
+    assert proposal.seed is not None
+
+
+def test_random_grouped_rejected_outside_best_mode(tmp_path: Path) -> None:
+    database, distribution, _editing, project = _setup(
+        tmp_path, page_count=2, photo_count=10, auto_layout=True
+    )
+    for mode in ("all", "slots"):
+        try:
+            distribution.propose(project.id, mode=mode, strategy="random_grouped", best_range="3-5")
+        except ValueError as error:
+            assert "random_grouped" in str(error)
+        else:
+            raise AssertionError(f"expected ValueError for random_grouped in {mode} mode")
+
+
+def test_random_grouped_applies_via_automatic_layout(tmp_path: Path) -> None:
+    database, distribution, _editing, project = _setup(
+        tmp_path, page_count=5, photo_count=40, auto_layout=True
+    )
+    proposal = distribution.propose(
+        project.id, mode="best", strategy="random_grouped", seed=3, best_range="2-5"
+    )
+    distribution.apply(project.id, proposal)
+
+    with database.connect() as connection:
+        pages = PageRepository(connection).list(project.id)
+        for page in pages:
+            assert page.layout_id is not None
+            layout = LayoutRepository(connection).get_by_id(page.layout_id)
+            assert layout is not None and layout.key == "auto"
+
+
 def test_apply_all_mode_switches_every_page_to_auto(tmp_path: Path) -> None:
     database, distribution, _editing, project = _setup(
         tmp_path, page_count=2, photo_count=4, slots_per_page=2

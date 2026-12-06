@@ -227,6 +227,41 @@ def test_best_mode_apply_persists_with_object_detection(client, tmp_path, monkey
     assert _assignment_count(project_id) > 0
 
 
+def test_random_grouped_preview_and_apply_varies_counts(client, tmp_path):
+    source = tmp_path / "photos"
+    for index in range(60):
+        _write_photo(source / f"p{index}.jpg", (index % 255, 0, 0))
+    project_id = _create_project(client, source, page_count=10)
+
+    preview = client.get(
+        f"/projects/{project_id}/distribute/preview"
+        "?mode=best&strategy=random_grouped&best_range=2-5"
+    )
+
+    assert preview.status_code == 200
+    assert "Random (date aware)" in preview.text
+    digest = _digest(preview.text)
+    seed_match = re.search(r'name="seed" value="([0-9]+)"', preview.text)
+    assert seed_match is not None
+    seed = seed_match.group(1)
+
+    applied = client.post(
+        f"/projects/{project_id}/distribute/apply",
+        data={
+            "mode": "best",
+            "strategy": "random_grouped",
+            "best_range": "2-5",
+            "seed": seed,
+            "proposal_digest": digest,
+        },
+        headers={"HX-Request": "true"},
+    )
+
+    assert applied.status_code == 200
+    assert "Distribution applied." in applied.text
+    assert _assignment_count(project_id) > 0
+
+
 def test_created_project_opens_first_page_in_editor(client, tmp_path):
     source = tmp_path / "photos"
     _write_photo(source / "p.jpg")

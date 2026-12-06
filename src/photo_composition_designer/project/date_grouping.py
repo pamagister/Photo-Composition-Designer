@@ -57,6 +57,7 @@ def partition_by_date(
     *,
     minimum: int | None = None,
     maximum: int | None = None,
+    targets: list[int] | None = None,
     weights: GroupingWeights | None = None,
 ) -> list[list[int]]:
     """Partition photos into ``page_count`` balanced, date-aware pages.
@@ -66,6 +67,10 @@ def partition_by_date(
         page_count: Number of pages to produce.
         minimum: Optional soft minimum page size.
         maximum: Optional soft maximum page size.
+        targets: Optional per-page desired sizes. When given, page ``i`` is
+            pulled toward ``targets[i]`` instead of the moving average, so a
+            caller can request a specific (for example random) page size while
+            still keeping same-day photos together where possible.
         weights: Penalty weights; defaults to :class:`GroupingWeights`.
 
     Returns:
@@ -92,6 +97,7 @@ def partition_by_date(
         p_total,
         minimum,
         maximum,
+        targets,
         weights,
     )
 
@@ -136,6 +142,7 @@ def _solve(
     p_total: int,
     minimum: int | None,
     maximum: int | None,
+    targets: list[int] | None,
     weights: GroupingWeights,
 ) -> tuple[list[list[float]], list[list[int]]]:
     """Run the banded dynamic program and return cost and choice tables."""
@@ -157,7 +164,8 @@ def _solve(
         remaining_pages = p_total - p + 1
         # State ``(p, i)``: the first ``i`` photos are split across ``p`` pages.
         # ``j`` photos were consumed by the earlier ``p - 1`` pages, so the
-        # moving target for the current page is ``(n - j) / remaining_pages``.
+        # moving target for the current page is ``(n - j) / remaining_pages``
+        # unless an explicit per-page target is supplied.
         min_i = 0 if allow_empty else p - 1
         max_i = n - (p_total - p)
         for i in range(min_i, max_i + 1):
@@ -171,18 +179,20 @@ def _solve(
                 if dp[p - 1][j] == infinity:
                     continue
                 size = i - j
+                if targets is not None and p - 1 < len(targets):
+                    target = float(targets[p - 1])
+                else:
+                    target = (n - j) / remaining_pages
                 if allow_empty:
                     # Only constrain the upper size when a non-empty page would
                     # overshoot the moving target; a size of 0 (empty page) is
                     # always allowed so trailing pages can stay empty.
-                    target = (n - j) / remaining_pages
                     band = max(_band_width(target), base_band)
                     if size > 0 and size > int(target + band) + 1:
                         continue
                 else:
                     if size < 1:
                         continue
-                    target = (n - j) / remaining_pages
                     band = max(_band_width(target), base_band)
                     if size < max(1, int(target - band)) or size > int(target + band) + 1:
                         continue

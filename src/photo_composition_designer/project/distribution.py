@@ -15,6 +15,9 @@ Strategies:
 - ``random``: equal split with a seeded, reproducible shuffle.
 - ``date_grouped``: a dynamic-programming partition that keeps same-day and
   consecutive-day photos together (``all`` and ``best`` modes).
+- ``random_grouped``: like ``date_grouped`` but each page draws its own random
+  size from the best-range bounds, so page counts vary within the range while
+  same-day photos stay together where possible (``best`` mode).
 - ``date_aware``: photos are matched to the calendar week of each page's
   ``start_date``; unmatched photos overflow to the unused pool (``slots`` mode).
 """
@@ -71,7 +74,7 @@ _ORIENTATION_SQUARE_MAX = 1.1
 VALID_MODES = frozenset({"all", "best", "slots"})
 
 #: Accepted distribution strategies.
-VALID_STRATEGIES = frozenset({"equal", "random", "date_grouped", "date_aware"})
+VALID_STRATEGIES = frozenset({"equal", "random", "date_grouped", "date_aware", "random_grouped"})
 
 #: Target average number of photos per page for each best-range preset.
 _BEST_RANGE_TARGETS: dict[str, int] = {
@@ -316,6 +319,8 @@ class DistributionService:
         seed: int | None,
     ) -> DistributionProposal:
         """Build a proposal for the current layouts using unassigned photos."""
+        if strategy == "random_grouped":
+            raise ValueError("random_grouped is only available in 'best' mode")
         fallback = self._fallback_target(connection, project_id)
         capacities = [self._page_slot_capacity(connection, page, fallback) for page in pages]
         total_capacity = sum(capacities)
@@ -375,19 +380,33 @@ class DistributionService:
         """Build a proposal that considers all photos and resets to Automatic."""
         if strategy == "date_aware":
             raise ValueError("date_aware is only available in 'slots' mode")
+        if strategy == "random_grouped" and mode != "best":
+            raise ValueError("random_grouped is only available in 'best' mode")
 
         page_count = len(pages)
         available = self._available_photos(connection, project_id)
         selected = available
         not_selected: list[int] = []
         bounds: tuple[int, int] | None = None
+        random_counts: list[int] | None = None
+        random_seed = seed
 
         if mode == "best":
             if best_range not in _BEST_RANGE_TARGETS:
                 raise ValueError(f"unknown best range preset: {best_range}")
-            target_average = _BEST_RANGE_TARGETS[best_range]
             bounds = _BEST_RANGE_BOUNDS[best_range]
-            keep = min(len(available), round(page_count * target_average))
+            if strategy == "random_grouped":
+                # Draw one size per page up front so the number of selected
+                # photos matches the requested random distribution.
+                random_seed = (
+                    seed if seed is not None else random.SystemRandom().randrange(1, 2**31)
+                )
+                rng = random.Random(random_seed)
+                random_counts = [rng.randint(bounds[0], bounds[1]) for _ in range(page_count)]
+                keep = min(len(available), sum(random_counts))
+            else:
+                target_average = _BEST_RANGE_TARGETS[best_range]
+                keep = min(len(available), round(page_count * target_average))
             selected, not_selected = self._select_best(
                 connection,
                 available,
@@ -444,6 +463,40 @@ class DistributionService:
                 pages=grouped,
                 unassigned=[],
                 seed=None,
+                mode=mode,
+                reset_layouts=True,
+                not_selected=not_selected,
+                target=target,
+            )
+
+        if strategy == "random_grouped":
+            dated = [(photo_id, captured[photo_id]) for photo_id in selected]
+            weights = GroupingWeights()
+            minimum, maximum = bounds if bounds is not None else (None, None)
+            if minimum is not None and len(selected) < page_count * minimum:
+                # Too few photos to give every page the minimum size; fall back
+                # to a balanced date-aware split instead of starving pages.
+                grouped = partition_by_date(
+                    dated,
+                    page_count,
+                    minimum=minimum,
+                    maximum=maximum,
+                    weights=weights,
+                )
+            else:
+                grouped = partition_by_date(
+                    dated,
+                    page_count,
+                    minimum=minimum,
+                    maximum=maximum,
+                    targets=random_counts,
+                    weights=weights,
+                )
+            return DistributionProposal(
+                strategy=strategy,
+                pages=grouped,
+                unassigned=[],
+                seed=random_seed,
                 mode=mode,
                 reset_layouts=True,
                 not_selected=not_selected,

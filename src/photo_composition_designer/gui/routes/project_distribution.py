@@ -65,6 +65,10 @@ def _distribution_context(
             best_range=best_range,
             object_detector=object_detector,
         )
+        # A strategy may draw its own seed when the field is left blank. Expose
+        # that effective seed so the confirmation form reproduces the preview.
+        if proposal.seed is not None:
+            seed = proposal.seed
         connection = database.connect()
         pages = PageRepository(connection).list(project_id)
         photos_by_id = {photo.id: photo for photo in PhotoRepository(connection).list(project_id)}
