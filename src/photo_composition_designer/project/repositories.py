@@ -500,6 +500,33 @@ class PageRepository:
             raise ProjectNotFoundError(f"page {page_id} does not exist")
         return page
 
+    def update_index_and_dates(
+        self, page_id: int, *, page_index: int, start_date: str, end_date: str
+    ) -> CalendarPage:
+        """Update a page's index and date range and invalidate its preview.
+
+        Used when inserting or deleting a page shifts the following pages by one
+        week. The render revision is incremented so cached previews refresh.
+        """
+        self._connection.execute(
+            "UPDATE pages SET page_index = ?, start_date = ?, end_date = ?, "
+            "render_revision = render_revision + 1, updated_at = ? WHERE id = ?",
+            (page_index, start_date, end_date, _now(), page_id),
+        )
+        page = self.get(page_id)
+        if page is None:
+            raise ProjectNotFoundError(f"page {page_id} does not exist")
+        return page
+
+    def delete(self, page_id: int) -> bool:
+        """Delete one page, returning whether a row was removed.
+
+        Assignments on the page are removed by the foreign-key cascade, which
+        returns their photos to the derived unused pool.
+        """
+        cursor = self._connection.execute("DELETE FROM pages WHERE id = ?", (page_id,))
+        return cursor.rowcount > 0
+
     def has_content_from(self, project_id: int, page_index: int) -> bool:
         """Return whether truncated pages contain assignments or descriptions."""
         row = self._connection.execute(

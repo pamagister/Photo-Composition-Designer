@@ -517,6 +517,62 @@ def test_page_tile_shows_status_hints(editor_client, tmp_path):
     assert 'aria-label="Page description is empty"' not in title_slice[:400]
 
 
+def test_page_management_buttons_present(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path, page_count=2)
+    page = editor_client.get(f"/projects/{project_id}?page={page_id}")
+
+    assert page.status_code == 200
+    assert f'action="/projects/{project_id}/pages/{page_id}/insert-after"' in page.text
+    assert f'action="/projects/{project_id}/pages/{page_id}/delete"' in page.text
+    assert "Delete this calendar page and return its photos" in page.text
+
+
+def test_delete_button_hidden_when_only_one_page(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path, page_count=1)
+    page = editor_client.get(f"/projects/{project_id}?page={page_id}")
+
+    assert page.status_code == 200
+    assert f'action="/projects/{project_id}/pages/{page_id}/insert-after"' in page.text
+    assert f'action="/projects/{project_id}/pages/{page_id}/delete"' not in page.text
+
+
+def test_insert_page_after_route_creates_page_and_redirects(editor_client, tmp_path):
+    project_id, first_page_id, _, _ = _seed_project(tmp_path, page_count=2)
+    response = editor_client.post(
+        f"/projects/{project_id}/pages/{first_page_id}/insert-after",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "inserted=1" in response.headers["location"]
+    page_ids = _list_page_ids(project_id)
+    assert len(page_ids) == 3
+    # The new page is selected and the workspace shows the inserted notice.
+    workspace = editor_client.get(response.headers["location"])
+    assert "Calendar page inserted." in workspace.text
+
+
+def test_delete_page_route_returns_photos_and_redirects(editor_client, tmp_path):
+    project_id, first_page_id, photo_ids, slot_ids = _seed_project(tmp_path, page_count=2)
+    editor_client.post(
+        f"/projects/{project_id}/pages/{first_page_id}/assign",
+        data={"slot_id": slot_ids[0], "photo_id": photo_ids[0]},
+    )
+    assert _assignment_count(project_id) == 1
+
+    response = editor_client.post(
+        f"/projects/{project_id}/pages/{first_page_id}/delete",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "deleted=1" in response.headers["location"]
+    assert len(_list_page_ids(project_id)) == 1
+    assert _assignment_count(project_id) == 0
+    workspace = editor_client.get(response.headers["location"])
+    assert "Calendar page deleted." in workspace.text
+
+
 def test_page_tile_hints_clear_after_edits(editor_client, tmp_path):
     project_id, _, photo_ids, _ = _seed_project(tmp_path, page_count=2, slots_per_page=2)
     page_id = _list_page_ids(project_id)[1]

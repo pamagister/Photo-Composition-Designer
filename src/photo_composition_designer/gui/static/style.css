@@ -1065,6 +1065,16 @@ summary {
   flex: 1 1 100%;
 }
 
+.page-management {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.page-management form {
+  display: contents;
+}
+
 .layout-clear-button {
   width: 2.25rem;
   height: 2.25rem;

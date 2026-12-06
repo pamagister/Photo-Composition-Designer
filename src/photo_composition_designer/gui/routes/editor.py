@@ -19,6 +19,7 @@ from photo_composition_designer.project.repositories import (
     PageRepository,
     PhotoRepository,
 )
+from photo_composition_designer.project.services import ProjectService
 from photo_composition_designer.render.object_detector import ObjectDetector
 
 router = APIRouter()
@@ -296,6 +297,55 @@ def clear_page_assignments(
     else:
         message = "No assignments to remove."
     return _page_fragment(request, project_id, page_id, message)
+
+
+@router.post("/projects/{project_id}/pages/{page_id}/insert-after")
+def insert_page_after(
+    request: Request,
+    project_id: int,
+    page_id: int,
+) -> RedirectResponse:
+    """Insert a new empty calendar page directly after this page.
+
+    The new page inherits this page's layout; following pages shift one week
+    later. Redirects to the workspace with the new page selected.
+    """
+    database = _open_database(request)
+    service = ProjectService(database)
+    try:
+        page = service.insert_page_after(project_id, page_id)
+    except (ValueError, ProjectError) as error:
+        return _error(project_id, str(error))
+    _render_project_previews(request, database, project_id)
+    return RedirectResponse(
+        f"/projects/{project_id}?page={page.id}&inserted=1",
+        status_code=303,
+    )
+
+
+@router.post("/projects/{project_id}/pages/{page_id}/delete")
+def delete_page(
+    request: Request,
+    project_id: int,
+    page_id: int,
+) -> RedirectResponse:
+    """Delete this calendar page and return its photos to the unused pool.
+
+    Following pages shift one week earlier. Redirects to the workspace with the
+    neighbouring page selected.
+    """
+    database = _open_database(request)
+    service = ProjectService(database)
+    try:
+        page = service.delete_page(project_id, page_id)
+    except (ValueError, ProjectError) as error:
+        return _error(project_id, str(error))
+    _render_project_previews(request, database, project_id)
+    target = f"&page={page.id}" if page is not None else ""
+    return RedirectResponse(
+        f"/projects/{project_id}?deleted=1{target}",
+        status_code=303,
+    )
 
 
 @router.post("/projects/{project_id}/assignments/clear")

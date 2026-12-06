@@ -168,6 +168,22 @@
         <div id="layout-change-preview" aria-live="polite"></div>
       </details>
 
+      <div class="page-management" aria-label="Insert or delete this page">
+        <form method="post"
+              action="/projects/{{ project_id }}/pages/{{ page.id }}/insert-after">
+          <button type="submit"
+                  title="Insert a new empty calendar page after this one">Insert page after</button>
+        </form>
+        {% if pages | length > 1 %}
+        <form method="post"
+              action="/projects/{{ project_id }}/pages/{{ page.id }}/delete"
+              onsubmit="return confirm('Delete this calendar page and return its photos to the unused pool?');">
+          <button type="submit" class="danger"
+                  title="Delete this page and return its photos to the pool">Delete page</button>
+        </form>
+        {% endif %}
+      </div>
+
       {% if is_auto_layout %}
       <div class="auto-actions" aria-label="Automatic layout actions">
         <form hx-post="/projects/{{ project_id }}/pages/{{ page.id }}/auto/reflow"

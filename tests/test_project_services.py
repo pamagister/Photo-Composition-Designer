@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from photo_composition_designer.core.errors import ProjectNotFoundError
+from photo_composition_designer.core.errors import ProjectError, ProjectNotFoundError
 from photo_composition_designer.core.output_profile import OutputProfile, OutputProfileError
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
@@ -366,3 +366,113 @@ def test_use_title_page_toggle_updates_first_page_overrides(service, database):
     assert first_page.hide_calendar_strip is False
     assert first_page.hide_description is False
     assert first_page.center_description is None
+
+
+def _seed_three_page_project(service, database):
+    """Create a three-page project with a layout on page 0 and a photo on page 2."""
+    project = service.create_project(
+        name="Shift",
+        page_count=3,
+        start_date=datetime(2027, 1, 4),
+        settings={"calendar": {"language": "en_US"}},
+        output_profile={"size": {"dpi": 150}},
+    )
+    with database.transaction() as connection:
+        root = SourceRootRepository(connection).add(
+            project.id,
+            "/photos",
+            active=True,
+            source_identity="/photos",
+            last_scan_at="2026-11-18T00:00:00+00:00",
+        )
+        photo = make_photo(PhotoRepository(connection), project.id, root.id)
+        layout = make_layout(LayoutRepository(connection), key="grid-2", slot_count=2)
+        page_repository = PageRepository(connection)
+        pages = page_repository.list(project.id)
+        for page in pages:
+            page_repository.set_layout(page.id, layout.id, layout.version)
+        AssignmentRepository(connection).assign(
+            project.id, pages[1].id, layout.slots[0].id, photo.id
+        )
+    return project, layout, photo
+
+
+def test_insert_page_after_shifts_following_pages_and_inherits_layout(service, database):
+    project, layout, photo = _seed_three_page_project(service, database)
+    with database.connect() as connection:
+        pages_before = PageRepository(connection).list(project.id)
+        revisions_before = {page.id: page.render_revision for page in pages_before}
+    anchor = pages_before[0]
+
+    new_page = service.insert_page_after(project.id, anchor.id)
+
+    with database.connect() as connection:
+        pages_after = PageRepository(connection).list(project.id)
+        assignments = AssignmentRepository(connection).list_by_project(project.id)
+    assert service.get_project(project.id).page_count == 4
+    assert [page.page_index for page in pages_after] == [0, 1, 2, 3]
+    assert new_page.page_index == 1
+    assert new_page.start_date == "2027-01-11"
+    assert new_page.end_date == "2027-01-17"
+    # The anchor page is unchanged.
+    assert pages_after[0].start_date == "2027-01-04"
+    # Following pages keep their layout but move one week later.
+    assert pages_after[2].id == pages_before[1].id
+    assert pages_after[2].start_date == "2027-01-18"
+    assert pages_after[3].id == pages_before[2].id
+    assert pages_after[3].start_date == "2027-01-25"
+    assert pages_after[3].layout_id == layout.id
+    # The new page inherits the anchor layout and starts empty.
+    assert new_page.layout_id == anchor.layout_id
+    assert new_page.layout_version == anchor.layout_version
+    # The existing assignment stays on its (shifted) page.
+    assert len(assignments) == 1
+    assert assignments[0].page_id == pages_before[1].id
+    # Shifted pages get a fresh render revision; the anchor does not.
+    assert pages_after[2].render_revision == revisions_before[pages_before[1].id] + 1
+    assert pages_after[3].render_revision == revisions_before[pages_before[2].id] + 1
+    assert pages_after[0].render_revision == revisions_before[anchor.id]
+
+
+def test_delete_page_returns_photos_to_pool_and_shifts_following(service, database):
+    project, layout, photo = _seed_three_page_project(service, database)
+    with database.connect() as connection:
+        pages_before = PageRepository(connection).list(project.id)
+    middle = pages_before[1]
+
+    selected = service.delete_page(project.id, middle.id)
+
+    with database.connect() as connection:
+        pages_after = PageRepository(connection).list(project.id)
+        assignments = AssignmentRepository(connection).list_by_project(project.id)
+        unassigned = PhotoRepository(connection).list_unassigned(project.id)
+    assert service.get_project(project.id).page_count == 2
+    assert [page.page_index for page in pages_after] == [0, 1]
+    assert all(page.id != middle.id for page in pages_after)
+    # The following page keeps its layout but moves one week earlier.
+    assert pages_after[1].id == pages_before[2].id
+    assert pages_after[1].start_date == "2027-01-11"
+    assert pages_after[1].layout_id == layout.id
+    # The deleted page's photo returns to the pool.
+    assert assignments == []
+    assert [candidate.id for candidate in unassigned] == [photo.id]
+    # The page now occupying the deleted slot is selected.
+    assert selected is not None and selected.id == pages_before[2].id
+
+
+def test_delete_last_page_is_rejected(service, database):
+    project = service.create_project(name="Single", page_count=1, start_date=datetime(2027, 1, 4))
+    only_page = PageRepository(database.connect()).list(project.id)[0]
+
+    with pytest.raises(ValueError, match="last remaining page"):
+        service.delete_page(project.id, only_page.id)
+    assert service.get_project(project.id).page_count == 1
+
+
+def test_insert_and_delete_reject_unknown_page(service, database):
+    project = service.create_project(name="Unknown", page_count=1, start_date=datetime(2027, 1, 4))
+
+    with pytest.raises(ProjectError):
+        service.insert_page_after(project.id, 999)
+    with pytest.raises(ProjectError):
+        service.delete_page(project.id, 999)

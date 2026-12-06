@@ -278,6 +278,10 @@ def project_detail(
         notice = "Project assignments cleared."
     elif request.query_params.get("layouts") == "1":
         notice = "All pages reset to the Automatic layout."
+    elif request.query_params.get("inserted") == "1":
+        notice = "Calendar page inserted."
+    elif request.query_params.get("deleted") == "1":
+        notice = "Calendar page deleted. Its photos returned to the unused pool."
     context = _project_context(
         database,
         aggregate,

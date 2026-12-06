@@ -6,10 +6,15 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from photo_composition_designer.core.errors import ProjectNotFoundError
+from photo_composition_designer.core.errors import ProjectError, ProjectNotFoundError
 from photo_composition_designer.core.output_profile import OutputProfile
 from photo_composition_designer.db.schema import WorkspaceDatabase
-from photo_composition_designer.project.models import PhotoAsset, Project, ProjectAggregate
+from photo_composition_designer.project.models import (
+    CalendarPage,
+    PhotoAsset,
+    Project,
+    ProjectAggregate,
+)
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
     PageRepository,
@@ -286,6 +291,109 @@ class ProjectService:
                 page_count=page_count,
                 updated_at=_now(),
             )
+
+    def insert_page_after(self, project_id: int, page_id: int) -> CalendarPage:
+        """Insert a new empty page directly after ``page_id``.
+
+        The new page inherits the anchor page's layout snapshot and starts with no
+        assignments. Following pages keep their layout but shift one index and one
+        week forward, and the project's page count grows by one. The whole
+        operation is transactional.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectError: If the anchor page does not belong to the project.
+        """
+        with self._database.transaction() as connection:
+            project_repository = ProjectRepository(connection)
+            if project_repository.get(project_id) is None:
+                raise ProjectNotFoundError(f"project {project_id} does not exist")
+            page_repository = PageRepository(connection)
+            pages = page_repository.list(project_id)
+            anchor_index = next(
+                (index for index, page in enumerate(pages) if page.id == page_id), None
+            )
+            if anchor_index is None:
+                raise ProjectError(f"page {page_id} does not exist")
+            anchor = pages[anchor_index]
+            new_start = date.fromisoformat(anchor.end_date) + timedelta(days=1)
+            new_end = new_start + timedelta(days=6)
+
+            # Shift following pages forward, descending so the unique
+            # (project_id, page_index) constraint is never hit mid-update.
+            for page in reversed(pages[anchor_index + 1 :]):
+                page_repository.update_index_and_dates(
+                    page.id,
+                    page_index=page.page_index + 1,
+                    start_date=(
+                        date.fromisoformat(page.start_date) + timedelta(days=7)
+                    ).isoformat(),
+                    end_date=(date.fromisoformat(page.end_date) + timedelta(days=7)).isoformat(),
+                )
+
+            new_page = page_repository.create(
+                project_id,
+                anchor.page_index + 1,
+                new_start.isoformat(),
+                new_end.isoformat(),
+                layout_id=anchor.layout_id,
+                layout_version=anchor.layout_version,
+                created_at=_now(),
+            )
+            project_repository.update(project_id, page_count=len(pages) + 1, updated_at=_now())
+            return new_page
+
+    def delete_page(self, project_id: int, page_id: int) -> CalendarPage | None:
+        """Delete one page and return the page that should be selected next.
+
+        The deleted page's assignments are removed, so its photos return to the
+        unused pool. Following pages keep their layout but shift one index and one
+        week earlier, and the project's page count shrinks by one. The last
+        remaining page cannot be deleted. The whole operation is transactional.
+
+        Returns:
+            The page that now occupies the deleted position, or the previous page
+            when the last page was deleted, or ``None`` when no pages remain.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectError: If the page does not belong to the project.
+            ValueError: If the page is the last remaining page.
+        """
+        with self._database.transaction() as connection:
+            project_repository = ProjectRepository(connection)
+            if project_repository.get(project_id) is None:
+                raise ProjectNotFoundError(f"project {project_id} does not exist")
+            page_repository = PageRepository(connection)
+            pages = page_repository.list(project_id)
+            target_index = next(
+                (index for index, page in enumerate(pages) if page.id == page_id), None
+            )
+            if target_index is None:
+                raise ProjectError(f"page {page_id} does not exist")
+            if len(pages) <= 1:
+                raise ValueError("the last remaining page cannot be deleted")
+
+            AssignmentRepository(connection).clear_for_page(page_id)
+            page_repository.delete(page_id)
+
+            # Shift following pages backward, ascending so the unique
+            # (project_id, page_index) constraint is never hit mid-update.
+            for page in pages[target_index + 1 :]:
+                page_repository.update_index_and_dates(
+                    page.id,
+                    page_index=page.page_index - 1,
+                    start_date=(
+                        date.fromisoformat(page.start_date) - timedelta(days=7)
+                    ).isoformat(),
+                    end_date=(date.fromisoformat(page.end_date) - timedelta(days=7)).isoformat(),
+                )
+
+            project_repository.update(project_id, page_count=len(pages) - 1, updated_at=_now())
+            remaining = page_repository.list(project_id)
+            if not remaining:
+                return None
+            return remaining[min(target_index, len(remaining) - 1)]
 
     def duplicate_project(self, project_id: int, *, name: str | None = None) -> Project:
         """Deep copy a project into an independent workspace project.
