@@ -28,11 +28,11 @@ Generated from `photo_composition_designer.core.settings.Settings` defaults.
 | `size.mapSize` | `20` |
 | `size.dpi` | `300` |
 | `size.jpgQuality` | `90` |
-| `layout.marginTop` | `6` |
-| `layout.marginBottom` | `3` |
-| `layout.marginSides` | `1` |
-| `layout.calendarSideMargin` | `5` |
-| `layout.spacing` | `2` |
+| `layout.marginTop` | `6.0` |
+| `layout.marginBottom` | `3.0` |
+| `layout.marginSides` | `2.0` |
+| `layout.calendarSideMargin` | `5.0` |
+| `layout.spacing` | `1.5` |
 | `layout.textMargin` | `1.5` |
 | `layout.descriptionAlignment` | `'left'` |
 | `layout.useRoundedCorners` | `True` |

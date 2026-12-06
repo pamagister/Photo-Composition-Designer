@@ -91,14 +91,36 @@ def test_layout_text_margin_and_description_alignment():
 
     assert profile.layout.text_margin == 1.5
     assert profile.layout.description_alignment == "left"
-    assert profile.layout.margin_sides == 1
+    assert profile.layout.margin_sides == 2
     assert profile.layout.calendar_side_margin == 5
+    assert profile.layout.spacing == 1.5
 
     changed = OutputProfile.from_dict(
         {"layout": {"text_margin": 2.5, "description_alignment": "center"}}
     )
     assert changed.layout.text_margin == 2.5
     assert changed.layout.description_alignment == "center"
+
+
+def test_layout_accepts_fractional_millimetre_values():
+    profile = OutputProfile.from_dict(
+        {
+            "layout": {
+                "margin_top": 1.5,
+                "margin_bottom": 2.5,
+                "margin_sides": 2.5,
+                "calendar_side_margin": 3.5,
+                "spacing": 1.5,
+            }
+        }
+    )
+
+    assert profile.layout.margin_top == 1.5
+    assert profile.layout.margin_bottom == 2.5
+    assert profile.layout.margin_sides == 2.5
+    assert profile.layout.calendar_side_margin == 3.5
+    assert profile.layout.spacing == 1.5
+    assert OutputProfile.from_dict(profile.to_dict()) == profile
 
 
 def test_invalid_map_mode_and_description_alignment_are_rejected():

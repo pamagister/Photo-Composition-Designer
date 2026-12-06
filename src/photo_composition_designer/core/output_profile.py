@@ -339,11 +339,11 @@ class SizeProfile:
 class LayoutProfile:
     """Spacing, margins and layout feature toggles."""
 
-    margin_top: int = 6
-    margin_bottom: int = 3
-    margin_sides: int = 1
-    calendar_side_margin: int = 5
-    spacing: int = 2
+    margin_top: float = 6.0
+    margin_bottom: float = 3.0
+    margin_sides: float = 2.0
+    calendar_side_margin: float = 5.0
+    spacing: float = 1.5
     text_margin: float = 1.5
     description_alignment: str = "left"
     use_rounded_corners: bool = True
@@ -381,25 +381,25 @@ class LayoutProfile:
             "description_alignment must be 'left' or 'center'",
         )
         return cls(
-            margin_top=_int_or(
-                data.get("margin_top"), "margin_top", defaults.margin_top, minimum=0
+            margin_top=_float_or(
+                data.get("margin_top"), "margin_top", defaults.margin_top, minimum=0.0
             ),
-            margin_bottom=_int_or(
+            margin_bottom=_float_or(
                 data.get("margin_bottom"),
                 "margin_bottom",
                 defaults.margin_bottom,
-                minimum=0,
+                minimum=0.0,
             ),
-            margin_sides=_int_or(
-                data.get("margin_sides"), "margin_sides", defaults.margin_sides, minimum=0
+            margin_sides=_float_or(
+                data.get("margin_sides"), "margin_sides", defaults.margin_sides, minimum=0.0
             ),
-            calendar_side_margin=_int_or(
+            calendar_side_margin=_float_or(
                 data.get("calendar_side_margin"),
                 "calendar_side_margin",
                 defaults.calendar_side_margin,
-                minimum=0,
+                minimum=0.0,
             ),
-            spacing=_int_or(data.get("spacing"), "spacing", defaults.spacing, minimum=0),
+            spacing=_float_or(data.get("spacing"), "spacing", defaults.spacing, minimum=0.0),
             text_margin=_float_or(
                 data.get("text_margin"),
                 "text_margin",

@@ -125,11 +125,13 @@ class SizeConfig:
 class LayoutConfig:
     """LAYOUT category."""
 
-    marginTop: Param[int] = field(default_factory=lambda: Param(6, "marginTop"))
-    marginBottom: Param[int] = field(default_factory=lambda: Param(3, "marginBottom"))
-    marginSides: Param[int] = field(default_factory=lambda: Param(1, "marginSides"))
-    calendarSideMargin: Param[int] = field(default_factory=lambda: Param(5, "calendarSideMargin"))
-    spacing: Param[int] = field(default_factory=lambda: Param(2, "spacing"))
+    marginTop: Param[float] = field(default_factory=lambda: Param(6.0, "marginTop"))
+    marginBottom: Param[float] = field(default_factory=lambda: Param(3.0, "marginBottom"))
+    marginSides: Param[float] = field(default_factory=lambda: Param(2.0, "marginSides"))
+    calendarSideMargin: Param[float] = field(
+        default_factory=lambda: Param(5.0, "calendarSideMargin")
+    )
+    spacing: Param[float] = field(default_factory=lambda: Param(1.5, "spacing"))
     textMargin: Param[float] = field(default_factory=lambda: Param(1.5, "textMargin"))
     descriptionAlignment: Param[str] = field(
         default_factory=lambda: Param("left", "descriptionAlignment")

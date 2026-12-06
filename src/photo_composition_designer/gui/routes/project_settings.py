@@ -45,11 +45,6 @@ _INT_FIELDS = (
     "size.calendar_height",
     "size.dpi",
     "size.jpeg_quality",
-    "layout.margin_top",
-    "layout.margin_bottom",
-    "layout.margin_sides",
-    "layout.calendar_side_margin",
-    "layout.spacing",
 )
 
 _FLOAT_FIELDS = (
@@ -59,6 +54,11 @@ _FLOAT_FIELDS = (
     "style.font_anniversaries.size",
     "layout.image_score_factor",
     "layout.text_margin",
+    "layout.margin_top",
+    "layout.margin_bottom",
+    "layout.margin_sides",
+    "layout.calendar_side_margin",
+    "layout.spacing",
 )
 
 _TEXT_FIELDS = (

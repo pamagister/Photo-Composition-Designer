@@ -346,6 +346,44 @@ def test_settings_save_persists_map_and_layout_fields(
     assert profile.layout.description_alignment == "center"
 
 
+def test_settings_save_persists_fractional_millimetre_values(
+    client: TestClient, gui_settings: GuiSettings
+):
+    project_id = _create_project(client)
+
+    response = client.post(
+        f"/projects/{project_id}/settings",
+        data=_settings_form(**{"layout.spacing": "1.5", "layout.margin_sides": "2.5"}),
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    project, _ = _project_state(gui_settings, project_id)
+    profile = OutputProfile.from_dict(project.output_profile)
+    assert profile.layout.spacing == pytest.approx(1.5)
+    assert profile.layout.margin_sides == pytest.approx(2.5)
+
+    page = client.get(f"/projects/{project_id}/settings").text
+    assert 'value="1.5"' in page
+    assert 'value="2.5"' in page
+
+
+def test_settings_page_mm_inputs_allow_fractional_steps(client: TestClient):
+    project_id = _create_project(client)
+
+    response = client.get(f"/projects/{project_id}/settings")
+
+    assert response.status_code == 200
+    for field_id in (
+        "layout-margin-top",
+        "layout-margin-bottom",
+        "layout-margin-sides",
+        "layout-calendar-side-margin",
+        "layout-spacing",
+    ):
+        assert f'id="{field_id}" type="number" min="0" step="0.1"' in response.text
+
+
 def test_settings_save_persists_nested_font_values(client: TestClient, gui_settings: GuiSettings):
     project_id = _create_project(client)
 

@@ -208,24 +208,25 @@
     <div class="settings-grid">
       <div class="field">
         <label for="layout-margin-top">Top margin (mm)</label>
-        <input id="layout-margin-top" type="number" min="0" name="layout.margin_top"
+        <input id="layout-margin-top" type="number" min="0" step="0.1"
+               name="layout.margin_top"
                value="{{ values['layout.margin_top'] }}" required>
       </div>
       <div class="field">
         <label for="layout-margin-bottom">Bottom margin (mm)</label>
-        <input id="layout-margin-bottom" type="number" min="0"
+        <input id="layout-margin-bottom" type="number" min="0" step="0.1"
                name="layout.margin_bottom"
                value="{{ values['layout.margin_bottom'] }}" required>
       </div>
       <div class="field">
         <label for="layout-margin-sides">Side margin (mm)</label>
-        <input id="layout-margin-sides" type="number" min="0"
+        <input id="layout-margin-sides" type="number" min="0" step="0.1"
                name="layout.margin_sides"
                value="{{ values['layout.margin_sides'] }}" required>
       </div>
       <div class="field">
         <label for="layout-calendar-side-margin">Calendar side margin (mm)</label>
-        <input id="layout-calendar-side-margin" type="number" min="0"
+        <input id="layout-calendar-side-margin" type="number" min="0" step="0.1"
                name="layout.calendar_side_margin"
                value="{{ values['layout.calendar_side_margin'] }}" required>
         <p class="muted">
@@ -236,7 +237,8 @@
       </div>
       <div class="field">
         <label for="layout-spacing">Slot spacing (mm)</label>
-        <input id="layout-spacing" type="number" min="0" name="layout.spacing"
+        <input id="layout-spacing" type="number" min="0" step="0.1"
+               name="layout.spacing"
                value="{{ values['layout.spacing'] }}" required>
       </div>
       <div class="field">
