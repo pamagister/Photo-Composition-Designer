@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -48,15 +48,17 @@ def test_create_project_creates_explicit_weekly_pages(service, database):
     pages = PageRepository(database.connect()).list(project.id)
 
     assert [page.page_index for page in pages] == [0, 1, 2]
+    # The default profile uses a title page, which occupies the week before the
+    # calendar start, so the first real calendar week begins on the start date.
     assert [page.start_date for page in pages] == [
+        "2026-12-28",
         "2027-01-04",
         "2027-01-11",
-        "2027-01-18",
     ]
     assert [page.end_date for page in pages] == [
+        "2027-01-03",
         "2027-01-10",
         "2027-01-17",
-        "2027-01-24",
     ]
     assert project.calendar_year == 2027
     assert project.page_count == 3
@@ -368,6 +370,56 @@ def test_use_title_page_toggle_updates_first_page_overrides(service, database):
     assert first_page.center_description is None
 
 
+def test_title_page_precedes_calendar_start_date(service, database):
+    """The title page occupies the week before the configured calendar start."""
+    with_title = service.create_project(
+        name="With title",
+        page_count=3,
+        start_date=datetime(2027, 1, 4),
+    )
+    without_title = service.create_project(
+        name="Without title",
+        page_count=3,
+        start_date=datetime(2027, 1, 4),
+        output_profile=OutputProfile.from_dict({"calendar": {"use_title_page": False}}).to_dict(),
+    )
+
+    with database.connect() as connection:
+        title_pages = PageRepository(connection).list(with_title.id)
+        plain_pages = PageRepository(connection).list(without_title.id)
+
+    assert [page.start_date for page in title_pages] == [
+        "2026-12-28",
+        "2027-01-04",
+        "2027-01-11",
+    ]
+    assert [page.start_date for page in plain_pages] == [
+        "2027-01-04",
+        "2027-01-11",
+        "2027-01-18",
+    ]
+
+
+def test_update_calendar_keeps_first_calendar_page_on_start_date(service, database):
+    """Re-dating with a title page keeps the first calendar week on the start date."""
+    project = service.create_project(
+        name="Shift title",
+        page_count=2,
+        start_date=datetime(2027, 1, 4),
+    )
+
+    service.update_calendar(
+        project.id,
+        start_date=date(2027, 2, 1),
+        page_count=2,
+        use_title_page=True,
+    )
+
+    with database.connect() as connection:
+        pages = PageRepository(connection).list(project.id)
+    assert [page.start_date for page in pages] == ["2027-01-25", "2027-02-01"]
+
+
 def _seed_three_page_project(service, database):
     """Create a three-page project with a layout on page 0 and a photo on page 2."""
     project = service.create_project(
@@ -412,15 +464,15 @@ def test_insert_page_after_shifts_following_pages_and_inherits_layout(service, d
     assert service.get_project(project.id).page_count == 4
     assert [page.page_index for page in pages_after] == [0, 1, 2, 3]
     assert new_page.page_index == 1
-    assert new_page.start_date == "2027-01-11"
-    assert new_page.end_date == "2027-01-17"
-    # The anchor page is unchanged.
-    assert pages_after[0].start_date == "2027-01-04"
+    assert new_page.start_date == "2027-01-04"
+    assert new_page.end_date == "2027-01-10"
+    # The anchor (title) page is unchanged.
+    assert pages_after[0].start_date == "2026-12-28"
     # Following pages keep their layout but move one week later.
     assert pages_after[2].id == pages_before[1].id
-    assert pages_after[2].start_date == "2027-01-18"
+    assert pages_after[2].start_date == "2027-01-11"
     assert pages_after[3].id == pages_before[2].id
-    assert pages_after[3].start_date == "2027-01-25"
+    assert pages_after[3].start_date == "2027-01-18"
     assert pages_after[3].layout_id == layout.id
     # The new page inherits the anchor layout and starts empty.
     assert new_page.layout_id == anchor.layout_id
@@ -451,7 +503,7 @@ def test_delete_page_returns_photos_to_pool_and_shifts_following(service, databa
     assert all(page.id != middle.id for page in pages_after)
     # The following page keeps its layout but moves one week earlier.
     assert pages_after[1].id == pages_before[2].id
-    assert pages_after[1].start_date == "2027-01-11"
+    assert pages_after[1].start_date == "2027-01-04"
     assert pages_after[1].layout_id == layout.id
     # The deleted page's photo returns to the pool.
     assert assignments == []

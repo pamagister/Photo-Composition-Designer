@@ -537,9 +537,9 @@ def test_project_calendar_can_shift_and_extend_with_last_layout(
     assert project.name == "Renamed calendar"
     assert project.page_count == 3
     assert [page.start_date for page in pages] == [
+        "2027-01-25",
         "2027-02-01",
         "2027-02-08",
-        "2027-02-15",
     ]
     assert pages[1].layout_id == pages[2].layout_id
 

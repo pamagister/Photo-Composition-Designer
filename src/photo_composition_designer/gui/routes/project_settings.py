@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -237,6 +237,22 @@ def _get_project(service: ProjectService, project_id: int):
         raise HTTPException(404, str(exc)) from exc
 
 
+def _calendar_start(pages: list, use_title_page: bool) -> str:
+    """Return the first real calendar week's start date for the settings form.
+
+    With a title page the first page is the cover, so the calendar starts on the
+    second page. A title-only project has no calendar page yet, so its start is
+    derived from the cover date.
+    """
+    if not pages:
+        return ""
+    if use_title_page:
+        if len(pages) > 1:
+            return pages[1].start_date
+        return (date.fromisoformat(pages[0].start_date) + timedelta(days=7)).isoformat()
+    return pages[0].start_date
+
+
 def _enqueue_new_page_previews(
     request: Request,
     database: DatabaseDependency,
@@ -276,7 +292,7 @@ def _settings_response(
     aggregate = service.open_project(project_id)
     project = aggregate.project
     profile = profile_from_project(project)
-    page_start = aggregate.pages[0].start_date if aggregate.pages else ""
+    page_start = _calendar_start(aggregate.pages, profile.calendar.use_title_page)
     source_states = [
         {"root": root, "exists": Path(root.path).is_dir()} for root in aggregate.source_roots
     ]
@@ -342,7 +358,7 @@ async def save_project_settings(
         aggregate = service.open_project(project_id)
         current_profile = profile_from_project(aggregate.project)
         existing_page_ids = {page.id for page in aggregate.pages}
-        current_start = aggregate.pages[0].start_date if aggregate.pages else ""
+        current_start = _calendar_start(aggregate.pages, profile.calendar.use_title_page)
         start_value = str(form.get("project.start_date", current_start)).strip()
         count_value = str(form.get("project.page_count", len(aggregate.pages))).strip()
         if not start_value:
@@ -356,6 +372,7 @@ async def save_project_settings(
             page_count=int(count_value),
             name=project_name,
             confirm_remove=_is_checked(form.get("project.confirm_remove")),
+            use_title_page=profile.calendar.use_title_page,
         )
         service.update_output_profile(project_id, profile)
         # Regenerating automatic snapshots is only necessary when the render

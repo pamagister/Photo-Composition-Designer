@@ -34,6 +34,20 @@ def _as_date(value: datetime | date) -> date:
     return value.date() if isinstance(value, datetime) else value
 
 
+def _page_date_range(
+    first_day: date, page_index: int, *, use_title_page: bool
+) -> tuple[date, date]:
+    """Return the inclusive start and end dates for a page.
+
+    When a title page is used it occupies the week before ``first_day`` so the
+    first real calendar page starts exactly on ``first_day``. Without a title
+    page the first page starts on ``first_day``.
+    """
+    offset = page_index - 1 if use_title_page else page_index
+    page_start = first_day + timedelta(days=7 * offset)
+    return page_start, page_start + timedelta(days=6)
+
+
 _COPY_SUFFIX_RE = re.compile(r"^(.*) copy(?:-(\d+))?$")
 
 
@@ -95,10 +109,12 @@ class ProjectService:
                 import_metadata=import_metadata or {},
                 created_at=_now(),
             )
+            use_title_page = profile.calendar.use_title_page
             for page_index in range(page_count):
-                page_start = first_day + timedelta(days=7 * page_index)
-                page_end = page_start + timedelta(days=6)
-                is_title_page = profile.calendar.use_title_page and page_index == 0
+                page_start, page_end = _page_date_range(
+                    first_day, page_index, use_title_page=use_title_page
+                )
+                is_title_page = use_title_page and page_index == 0
                 page_repository.create(
                     project.id,
                     page_index,
@@ -228,12 +244,15 @@ class ProjectService:
         page_count: int,
         name: str | None = None,
         confirm_remove: bool = False,
+        use_title_page: bool = False,
     ) -> Project:
         """Change a project's weekly date range and page count.
 
-        Pages are identified by their index, so changing the start date keeps
-        existing assignments attached to the same relative week. New pages
-        inherit the final existing page's layout snapshot.
+        ``start_date`` is the first real calendar week. When ``use_title_page``
+        is enabled the title page occupies the week before it. Pages are
+        identified by their index, so changing the start date keeps existing
+        assignments attached to the same relative week. New pages inherit the
+        final existing page's layout snapshot.
         """
         if page_count < 1:
             raise ValueError("page_count must be at least 1")
@@ -259,8 +278,9 @@ class ProjectService:
 
             last_layout = pages[-1] if pages else None
             for page_index in range(len(pages), page_count):
-                page_start = first_day + timedelta(days=7 * page_index)
-                page_end = page_start + timedelta(days=6)
+                page_start, page_end = _page_date_range(
+                    first_day, page_index, use_title_page=use_title_page
+                )
                 page_repository.create(
                     project_id,
                     page_index,
@@ -272,8 +292,9 @@ class ProjectService:
                 )
 
             for page_index, page in enumerate(page_repository.list(project_id)):
-                page_start = first_day + timedelta(days=7 * page_index)
-                page_end = page_start + timedelta(days=6)
+                page_start, page_end = _page_date_range(
+                    first_day, page_index, use_title_page=use_title_page
+                )
                 if (
                     page.start_date != page_start.isoformat()
                     or page.end_date != page_end.isoformat()
