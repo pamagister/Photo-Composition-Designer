@@ -451,3 +451,32 @@ def test_mode_change_invalidates_previous_digest(client, tmp_path):
     assert applied.status_code == 200
     assert "out of date" in applied.text
     assert _assignment_count(project_id) == 0
+
+
+def test_distribution_controls_are_context_aware(client, tmp_path):
+    source = tmp_path / "photos"
+    _write_photo(source / "p.jpg")
+    project_id = _create_project(client, source)
+
+    response = client.get(f"/projects/{project_id}/distribute")
+
+    assert response.status_code == 200
+    # The script that toggles the controls is loaded on the page.
+    assert "/static/distribution.js" in response.text
+    # Each strategy declares the modes it is valid for.
+    assert 'value="date_grouped" data-modes="all best"' in response.text
+    assert 'value="random_grouped" data-modes="best"' in response.text
+    assert 'value="date_aware" data-modes="slots"' in response.text
+    # The photo-count range only applies to best mode; the seed only to random.
+    assert 'data-show-for-mode="best"' in response.text
+    assert 'data-show-for-strategy="random random_grouped"' in response.text
+    # Renamed for clarity.
+    assert "Date aware (grouped)" in response.text
+    assert "Date aware (by week)" in response.text
+
+
+def test_distribution_script_is_served(client):
+    response = client.get("/static/distribution.js")
+
+    assert response.status_code == 200
+    assert "data-distribution-form" in response.text

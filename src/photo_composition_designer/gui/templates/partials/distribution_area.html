@@ -6,6 +6,7 @@
   <form hx-get="/projects/{{ project_id }}/distribute/preview"
         hx-target="closest .distribution-area"
         hx-swap="outerHTML"
+        data-distribution-form
         class="form-row">
     <div class="field">
       <label for="distribution-mode">Distribution mode</label>
@@ -18,11 +19,11 @@
     <div class="field">
       <label for="distribution-strategy">Strategy</label>
       <select id="distribution-strategy" name="strategy">
-        <option value="date_grouped" {% if current_strategy == 'date_grouped' %}selected{% endif %}>Date aware</option>
-        <option value="random_grouped" {% if current_strategy == 'random_grouped' %}selected{% endif %}>Random (date aware)</option>
-        <option value="equal" {% if current_strategy == 'equal' %}selected{% endif %}>Equal</option>
-        <option value="random" {% if current_strategy == 'random' %}selected{% endif %}>Random</option>
-        <option value="date_aware" {% if current_strategy == 'date_aware' %}selected{% endif %}>Date aware (current layouts)</option>
+        <option value="date_grouped" data-modes="all best" {% if current_strategy == 'date_grouped' %}selected{% endif %}>Date aware (grouped)</option>
+        <option value="random_grouped" data-modes="best" {% if current_strategy == 'random_grouped' %}selected{% endif %}>Random (date aware)</option>
+        <option value="equal" data-modes="all best slots" {% if current_strategy == 'equal' %}selected{% endif %}>Equal</option>
+        <option value="random" data-modes="all best slots" {% if current_strategy == 'random' %}selected{% endif %}>Random</option>
+        <option value="date_aware" data-modes="slots" {% if current_strategy == 'date_aware' %}selected{% endif %}>Date aware (by week)</option>
       </select>
     </div>
     <div class="field" data-show-for-mode="best">
@@ -33,7 +34,7 @@
         {% endfor %}
       </select>
     </div>
-    <div class="field">
+    <div class="field" data-show-for-strategy="random random_grouped">
       <label for="distribution-seed">Random seed</label>
       <input id="distribution-seed" name="seed" type="number" min="0"
              value="{{ current_seed }}" placeholder="Optional">
