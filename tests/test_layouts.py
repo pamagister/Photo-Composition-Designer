@@ -30,6 +30,8 @@ def test_catalogue_loads_curated_layouts() -> None:
         "four_staggered_y",
         "five_two_three",
         "five_split_center",
+        "large_left_tiles",
+        "large_right_tiles",
         "tiles_3_rows_4col",
         "tiles_3_rows_5col",
         "tiles_3_rows_mixed",
@@ -47,6 +49,8 @@ def test_catalogue_loads_curated_layouts() -> None:
     assert len(catalogue["four_staggered_y"].slots) == 4
     assert len(catalogue["five_two_three"].slots) == 5
     assert len(catalogue["five_split_center"].slots) == 5
+    assert len(catalogue["large_left_tiles"].slots) == 5
+    assert len(catalogue["large_right_tiles"].slots) == 5
     assert len(catalogue["tiles_3_rows_4col"].slots) == 12
     assert len(catalogue["tiles_3_rows_5col"].slots) == 15
     assert len(catalogue["tiles_3_rows_mixed"].slots) == 12
@@ -168,3 +172,54 @@ def test_slot_renderer_leaves_empty_slots_as_background(tmp_path: Path) -> None:
 
     red, green, blue = page.getpixel((175, 50))
     assert (red, green, blue) == (0, 128, 0)
+
+
+def test_large_photo_tile_layouts_place_slots(tmp_path: Path) -> None:
+    """The large photo and the four edge tiles render at their slot centres."""
+    catalogue = load_catalogue()
+    settings = Settings()
+    settings.layout.spacing.value = 0
+    settings.layout.useRoundedCorners.value = False
+    renderer = SlotAwareRenderer(settings)
+
+    main_color = (255, 0, 0)
+    tile_colors = [(0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255)]
+    colors = {"main": main_color}
+    colors.update({f"tile_{index + 1}": color for index, color in enumerate(tile_colors)})
+
+    # Pixel coordinates of each slot centre on a 200x120 page.
+    cases = {
+        "large_left_tiles": {
+            "main": (115, 60),
+            "tile_1": (15, 15),
+            "tile_2": (15, 45),
+            "tile_3": (15, 75),
+            "tile_4": (15, 105),
+        },
+        "large_right_tiles": {
+            "main": (85, 60),
+            "tile_1": (185, 15),
+            "tile_2": (185, 45),
+            "tile_3": (185, 75),
+            "tile_4": (185, 105),
+        },
+    }
+
+    for key, points in cases.items():
+        layout = catalogue[key]
+        assignments: dict[str, SlotPhoto] = {}
+        for slot in layout.slots:
+            path = tmp_path / f"{key}_{slot.key}.png"
+            Image.new("RGB", (100, 100), colors[slot.key]).save(path)
+            assignments[slot.key] = SlotPhoto(path)
+
+        page = renderer.render(
+            layout,
+            assignments,
+            page_width=200,
+            page_height=120,
+            background_color=(0, 0, 0),
+        )
+
+        for slot_key, (x, y) in points.items():
+            assert page.getpixel((x, y)) == colors[slot_key], (key, slot_key)
