@@ -22,6 +22,7 @@ from photo_composition_designer.project.repositories import (
     PageRepository,
     PhotoRepository,
 )
+from photo_composition_designer.render.object_detector import ObjectDetector
 
 router = APIRouter()
 
@@ -37,10 +38,17 @@ def _distribution_context(
     strategy: str,
     seed: int | None,
     best_range: str,
+    object_detector: ObjectDetector | None = None,
     notice: str = "",
     error: str = "",
 ) -> dict[str, object]:
-    """Build the distribution panel context without mutating project state."""
+    """Build the distribution panel context without mutating project state.
+
+    ``object_detector`` must be the same instance the apply endpoint uses.
+    Object-aware importance ranking changes which photos are selected, so the
+    preview and the applied proposal only share a digest when both run with the
+    same detector.
+    """
     from photo_composition_designer.project.distribution import DistributionService
 
     distribution = DistributionService(database)
@@ -55,6 +63,7 @@ def _distribution_context(
             strategy=strategy,
             seed=seed,
             best_range=best_range,
+            object_detector=object_detector,
         )
         connection = database.connect()
         pages = PageRepository(connection).list(project_id)
@@ -103,6 +112,7 @@ def distribution_page(
     project_id: int,
     service: ProjectServiceDependency,
     database: DatabaseDependency,
+    detector: ObjectDetectorDependency,
 ) -> HTMLResponse:
     """Show the distribution workspace for one project.
 
@@ -117,6 +127,7 @@ def distribution_page(
         strategy="date_grouped",
         seed=None,
         best_range="3-5",
+        object_detector=detector,
     )
     return TEMPLATES.TemplateResponse(
         request,
@@ -135,6 +146,7 @@ def preview_distribution(
     request: Request,
     project_id: int,
     database: DatabaseDependency,
+    detector: ObjectDetectorDependency,
     mode: str = "slots",
     strategy: str = "equal",
     seed: str = "",
@@ -163,6 +175,7 @@ def preview_distribution(
         strategy=strategy,
         seed=effective_seed,
         best_range=best_range,
+        object_detector=detector,
         error=error,
     )
     return TEMPLATES.TemplateResponse(request, "partials/distribution_area.html", context)
@@ -209,6 +222,7 @@ def apply_distribution(
                 strategy=strategy,
                 seed=effective_seed,
                 best_range=best_range,
+                object_detector=detector,
                 notice=notice,
                 error=error,
             )

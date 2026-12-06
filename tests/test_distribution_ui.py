@@ -172,6 +172,61 @@ def test_stale_preview_is_rejected(client, tmp_path):
     assert _assignment_count(project_id) == 0
 
 
+def test_best_mode_apply_persists_with_object_detection(client, tmp_path, monkeypatch):
+    """Preview and apply must share a digest when object detection is enabled.
+
+    The object detector changes importance-based selection, so a preview that
+    ignores the detector produces a different proposal (and digest) than the
+    apply step, which is then wrongly rejected as an out-of-date preview. Both
+    steps must run with the same detector for the confirmation to persist.
+    """
+    from photo_composition_designer.gui import dependencies
+    from photo_composition_designer.render.object_detector import Detection
+
+    class _CountingDetector:
+        """Record calls and bias selection so it differs from the neutral case."""
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def detect(self, image):
+            self.calls += 1
+            red = image.getpixel((0, 0))[0]
+            confidence = 3.0 if red < 128 else 0.0
+            return [Detection("person", confidence, (0.0, 0.0, 1.0, 1.0))]
+
+    detector = _CountingDetector()
+    monkeypatch.setattr(dependencies, "resolve_object_detector", lambda app: detector)
+
+    source = tmp_path / "photos"
+    for index in range(10):
+        _write_photo(source / f"p{index}.jpg", (index * 20, 0, 0))
+    project_id = _create_project(client, source, page_count=2)
+
+    preview = client.get(
+        f"/projects/{project_id}/distribute/preview?mode=best&strategy=date_grouped&best_range=3-5"
+    )
+    # The preview itself must run the detector; otherwise its digest describes a
+    # different proposal than the apply step and confirmation is rejected.
+    assert detector.calls > 0
+    digest = _digest(preview.text)
+
+    applied = client.post(
+        f"/projects/{project_id}/distribute/apply",
+        data={
+            "mode": "best",
+            "strategy": "date_grouped",
+            "best_range": "3-5",
+            "proposal_digest": digest,
+        },
+        headers={"HX-Request": "true"},
+    )
+
+    assert applied.status_code == 200
+    assert "Distribution applied." in applied.text
+    assert _assignment_count(project_id) > 0
+
+
 def test_created_project_opens_first_page_in_editor(client, tmp_path):
     source = tmp_path / "photos"
     _write_photo(source / "p.jpg")
