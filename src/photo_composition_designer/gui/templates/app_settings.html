@@ -55,6 +55,20 @@
         </p>
       </div>
     </fieldset>
+    <fieldset class="settings-group">
+      <legend>Print preview</legend>
+      <div class="field">
+        <label for="preview-trim-mm">Trim per edge (mm)</label>
+        <input id="preview-trim-mm" name="preview_trim_mm" type="number"
+               min="0" step="0.1" value="{{ preview_trim_mm }}"
+               placeholder="0">
+        <p class="muted">
+          Optional trim the print provider cuts from every edge (for example 3 mm).
+          This only crops the on-screen preview; the exported PDF/JPG always contains
+          the full page including the trim. Default 0 mm shows everything.
+        </p>
+      </div>
+    </fieldset>
   </form>
 
   <div class="form-row" style="margin-top: 1rem">

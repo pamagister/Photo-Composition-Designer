@@ -301,6 +301,7 @@ def _project_context(
         "collage_overlay": collage_overlay,
         "catalogue": layout_choices(),
         "source_states": source_states,
+        "preview_trim_mm": settings.preview_trim_mm if settings is not None else 0.0,
         "error": error,
         "notice": notice,
         "save_state": f"Saved {aggregate.project.updated_at[:19].replace('T', ' ')}",
@@ -385,6 +386,7 @@ def _page_context(
         "collage_overlay": collage_overlay,
         "catalogue": layout_choices(),
         "thumb_cache_key": thumb_cache_key,
+        "preview_trim_mm": settings.preview_trim_mm if settings is not None else 0.0,
     }
     return context
 

@@ -48,6 +48,7 @@ class GuiSettings:
     locations_path: Path | None = None
     object_detection_enabled: bool = False
     yolo_model_path: Path | None = None
+    preview_trim_mm: float = 0.0
 
     def workspace_path(self) -> Path:
         """Return the central SQLite workspace path."""
@@ -102,6 +103,7 @@ def load_gui_settings() -> GuiSettings:
     anniversaries_path = preferences.get("anniversaries_path")
     locations_path = preferences.get("locations_path")
     yolo_model_path = preferences.get("yolo_model_path")
+    preview_trim_mm = _coerce_trim_mm(preferences.get("preview_trim_mm"))
     return GuiSettings(
         host=settings.host,
         port=settings.port,
@@ -113,6 +115,7 @@ def load_gui_settings() -> GuiSettings:
         locations_path=Path(locations_path) if locations_path else None,
         object_detection_enabled=bool(preferences.get("object_detection_enabled", False)),
         yolo_model_path=(Path(yolo_model_path) if yolo_model_path else default_yolo_model_path()),
+        preview_trim_mm=preview_trim_mm,
     )
 
 
@@ -135,6 +138,33 @@ def _normalize_model_path(value: str) -> Path:
     if not normalized:
         return default_yolo_model_path()
     return Path(normalized).expanduser().resolve()
+
+
+def _coerce_trim_mm(value: object) -> float:
+    """Return a stored preview trim as a non-negative float.
+
+    Invalid or negative persisted values fall back to ``0.0`` so a corrupted
+    preferences file never breaks preview rendering.
+    """
+    try:
+        trim = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    return trim if trim >= 0.0 else 0.0
+
+
+def _normalize_trim_mm(value: str) -> float:
+    """Validate a submitted preview trim value in millimetres."""
+    normalized = value.strip()
+    if not normalized:
+        return 0.0
+    try:
+        trim = float(normalized)
+    except ValueError as exc:
+        raise ValueError("preview trim must be a number") from exc
+    if trim < 0.0:
+        raise ValueError("preview trim must be >= 0")
+    return trim
 
 
 def _write_preferences(preferences: dict[str, object]) -> None:
@@ -182,11 +212,13 @@ def save_app_settings(
     locations_path: str = "",
     object_detection_enabled: bool = False,
     yolo_model_path: str = "",
+    preview_trim_mm: float = 0.0,
 ) -> tuple[Path | None, Path | None, Path]:
     """Persist all app-wide preferences and return the resolved paths."""
     anniversaries = _normalize_config_path(anniversaries_path, "anniversaries")
     locations = _normalize_config_path(locations_path, "locations")
     model = _normalize_model_path(yolo_model_path)
+    trim = _coerce_trim_mm(preview_trim_mm)
 
     preferences = _load_preferences()
     preferences.update(
@@ -195,6 +227,7 @@ def save_app_settings(
             "locations_path": str(locations) if locations else "",
             "object_detection_enabled": object_detection_enabled,
             "yolo_model_path": str(model),
+            "preview_trim_mm": trim,
         }
     )
     _write_preferences(preferences)

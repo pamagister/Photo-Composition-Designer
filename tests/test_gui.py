@@ -502,6 +502,35 @@ def test_object_detection_defaults_to_disabled(client):
     assert load_gui_settings().object_detection_enabled is False
 
 
+def test_preview_trim_defaults_to_zero(client):
+    assert load_gui_settings().preview_trim_mm == 0.0
+
+
+def test_preview_trim_is_saved(client):
+    response = client.post(
+        "/settings",
+        data={"preview_trim_mm": "3"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    settings = load_gui_settings()
+    assert settings.preview_trim_mm == 3.0
+    assert 'value="3.0"' in client.get("/settings").text
+
+
+def test_preview_trim_rejects_negative_values(client):
+    response = client.post(
+        "/settings",
+        data={"preview_trim_mm": "-1"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 200
+    assert "preview trim must be" in response.text
+    assert load_gui_settings().preview_trim_mm == 0.0
+
+
 class _RecordingDetector:
     """Detector double that records warm-up calls."""
 

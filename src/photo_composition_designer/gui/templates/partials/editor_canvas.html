@@ -3,18 +3,27 @@
 {% set show_map_override = profile.geo.map_mode != 'off' and not title_page %}
 {% set show_calendar_override = profile.calendar.use_calendar and profile.size.calendar_height > 0 and not title_page %}
 {% set show_description_override = profile.layout.use_photo_description %}
+{% set trim_mm = preview_trim_mm | default(0.0) %}
+{% set page_w_mm = profile.size.width %}
+{% set page_h_mm = profile.size.height %}
+{% set inner_w_mm = page_w_mm - 2 * trim_mm %}
+{% set inner_h_mm = page_h_mm - 2 * trim_mm %}
+{% set cropped = trim_mm > 0 and inner_w_mm > 0 and inner_h_mm > 0 %}
+{% set frame_aspect = (inner_w_mm / inner_h_mm) if cropped else (page_w_mm / page_h_mm) %}
 
 <div class="editor-canvas"
      data-project-id="{{ project_id }}"
      data-page-id="{{ page.id }}"
      data-render-revision="{{ page.render_revision }}">
   {% if oob_page_thumb %}
-  <img id="page-thumb-preview-{{ page.id }}"
-       class="page-thumb-preview"
-       src="{% if thumb_cache_key %}/projects/{{ project_id }}/preview-assets/{{ thumb_cache_key }}.jpg{% else %}/projects/{{ project_id }}/pages/{{ page.id }}/preview?max_width=200&v={{ page.render_revision }}{% endif %}"
-       alt="" loading="lazy" decoding="async" data-project-id="{{ project_id }}"
-       data-page-id="{{ page.id }}" data-preview-width="200"
-       data-revision="{{ page.render_revision }}" hx-swap-oob="outerHTML">
+  <span class="page-thumb-frame" style="--thumb-aspect: {{ frame_aspect }};{% if cropped %} width: {{ page_w_mm / inner_w_mm * 100 }}%; height: {{ page_h_mm / inner_h_mm * 100 }}%; left: {{ -trim_mm / inner_w_mm * 100 }}%; top: {{ -trim_mm / inner_h_mm * 100 }}%;{% endif %}">
+    <img id="page-thumb-preview-{{ page.id }}"
+         class="page-thumb-preview"
+         src="{% if thumb_cache_key %}/projects/{{ project_id }}/preview-assets/{{ thumb_cache_key }}.jpg{% else %}/projects/{{ project_id }}/pages/{{ page.id }}/preview?max_width=200&v={{ page.render_revision }}{% endif %}"
+         alt="" loading="lazy" decoding="async" data-project-id="{{ project_id }}"
+         data-page-id="{{ page.id }}" data-preview-width="200"
+         data-revision="{{ page.render_revision }}" hx-swap-oob="outerHTML">
+  </span>
   {% set thumb_page = page %}
   {% set description_hint = show_description_override and not page.hide_description and not page.description %}
   {% set incomplete_hint = (slots | length) > 0 and (assignments | length) < (slots | length) %}
@@ -25,7 +34,9 @@
   <div class="editor-workspace">
     <div class="page-preview">
       <div class="page-preview-frame"
-           style="--page-aspect: {{ profile.page_size_px()[0] / profile.page_size_px()[1] }};">
+           style="--page-aspect: {{ frame_aspect }};">
+        <div class="page-preview-page"
+             style="{% if cropped %}width: {{ page_w_mm / inner_w_mm * 100 }}%; height: {{ page_h_mm / inner_h_mm * 100 }}%; left: {{ -trim_mm / inner_w_mm * 100 }}%; top: {{ -trim_mm / inner_h_mm * 100 }}%;{% endif %}">
         <img class="page-preview-image"
              src="/projects/{{ project_id }}/pages/{{ page.id }}/preview?v={{ page.render_revision }}"
              alt="Rendered preview for {{ page.start_date }}" loading="eager"
@@ -69,6 +80,7 @@
           <span class="description-overlay-hint" aria-hidden="true">Edit description</span>
         </button>
         {% endif %}
+        </div>
       </div>
       {% if not slot_overlays and not (is_auto_layout and not slots) %}
       <p class="preview-hint" role="note">No slots to show on this page.</p>

@@ -161,6 +161,26 @@ def test_render_project_writes_jpg_pages(tmp_path, monkeypatch):
         assert tuple(round(value) for value in page.info.get("dpi", (0, 0))) == (150, 150)
 
 
+def test_export_ignores_preview_trim(tmp_path, monkeypatch):
+    """The print trim is a preview-only setting and never crops the export."""
+    from photo_composition_designer.core.output_profile import OutputProfile
+
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+    exporter = ProjectExporter(database)
+
+    result = exporter.render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=False,
+        write_pages=True,
+        image_format="PNG",
+    )
+
+    expected_width, expected_height = OutputProfile.default().page_size_px()
+    with Image.open(result.rendered[0]) as page:
+        assert page.size == (expected_width, expected_height)
+
+
 def test_render_project_pdf_only_writes_no_page_files(tmp_path, monkeypatch):
     database, project_id = _setup_project(tmp_path, monkeypatch)
     exporter = ProjectExporter(database)

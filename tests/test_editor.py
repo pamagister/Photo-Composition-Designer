@@ -121,7 +121,7 @@ def _page_revision(page_id: int) -> int:
         database.close()
 
 
-def test_editor_shell_renders_compact_editor_and_photo_filter(editor_client, tmp_path):
+def test_editor_canvas_renders_compact_editor_and_photo_filter(editor_client, tmp_path):
     project_id, page_id, photo_ids, slot_ids = _seed_project(tmp_path)
     response = editor_client.get(f"/projects/{project_id}?page={page_id}")
     assert response.status_code == 200
@@ -132,6 +132,36 @@ def test_editor_shell_renders_compact_editor_and_photo_filter(editor_client, tmp
     assert 'id="photo-filter"' in response.text
     assert "All photos" in response.text
     assert "editor-layout-panel" in response.text
+
+
+def test_editor_canvas_without_trim_has_no_crop(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}")
+
+    assert response.status_code == 200
+    # The full-page wrapper exists but is not scaled/offset when trim is 0.
+    assert "page-preview-page" in response.text
+    assert "left: -" not in response.text
+
+
+def test_editor_canvas_applies_preview_trim_crop(tmp_path, monkeypatch):
+    monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+
+    with TestClient(
+        create_app(GuiSettings(preview_trim_mm=3.0), sync_preview_worker=True)
+    ) as client:
+        response = client.get(f"/projects/{project_id}/pages/{page_id}")
+
+    assert response.status_code == 200
+    text = response.text
+    # The full-page wrapper is scaled up and shifted so the inner area fills
+    # the clipped frame (negative left/top offsets).
+    assert "page-preview-page" in text
+    assert "left: -" in text
+    assert "top: -" in text
 
 
 def test_preview_action_keeps_selected_page_and_refreshes_large_preview(editor_client, tmp_path):

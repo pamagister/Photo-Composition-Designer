@@ -18,7 +18,12 @@ from photo_composition_designer.core.model_assets import (
     YOLO_MODEL_URL,
     default_yolo_model_path,
 )
-from photo_composition_designer.gui.settings import GuiSettings, save_app_settings
+from photo_composition_designer.gui.settings import (
+    GuiSettings,
+    _coerce_trim_mm,
+    _normalize_trim_mm,
+    save_app_settings,
+)
 from photo_composition_designer.gui.templating import TEMPLATES
 
 router = APIRouter()
@@ -50,6 +55,7 @@ def _settings_page(
     locations_input: str | None = None,
     yolo_model_path_input: str | None = None,
     object_detection_enabled_input: bool | None = None,
+    preview_trim_mm_input: float | None = None,
 ) -> HTMLResponse:
     model_path = (
         yolo_model_path_input
@@ -61,6 +67,7 @@ def _settings_page(
         if object_detection_enabled_input is not None
         else settings.object_detection_enabled
     )
+    trim = preview_trim_mm_input if preview_trim_mm_input is not None else settings.preview_trim_mm
     return TEMPLATES.TemplateResponse(
         request,
         "app_settings.html",
@@ -84,6 +91,7 @@ def _settings_page(
             "object_detection_enabled": enabled,
             "yolo_model_path": model_path,
             "yolo_model_exists": bool(model_path) and Path(model_path).is_file(),
+            "preview_trim_mm": trim,
             "error": error,
             "notice": notice,
         },
@@ -166,16 +174,19 @@ def update_app_settings(
     locations_path: Annotated[str, Form()] = "",
     yolo_model_path: Annotated[str, Form()] = "",
     object_detection_enabled: Annotated[str, Form()] = "",
+    preview_trim_mm: Annotated[str, Form()] = "",
 ) -> HTMLResponse | RedirectResponse:
     """Save the shared file paths and object-detection preferences."""
     settings: GuiSettings = request.app.state.settings
     enabled = _is_checked(object_detection_enabled)
     try:
+        trim = _normalize_trim_mm(preview_trim_mm)
         anniversaries, locations, model = save_app_settings(
             anniversaries_path=anniversaries_path,
             locations_path=locations_path,
             object_detection_enabled=enabled,
             yolo_model_path=yolo_model_path,
+            preview_trim_mm=trim,
         )
     except (OSError, ValueError) as error:
         return _settings_page(
@@ -186,6 +197,7 @@ def update_app_settings(
             locations_input=locations_path,
             yolo_model_path_input=yolo_model_path,
             object_detection_enabled_input=enabled,
+            preview_trim_mm_input=_coerce_trim_mm(preview_trim_mm),
         )
     request.app.state.settings = replace(
         settings,
@@ -193,6 +205,7 @@ def update_app_settings(
         locations_path=locations,
         object_detection_enabled=enabled,
         yolo_model_path=model,
+        preview_trim_mm=trim,
     )
     return RedirectResponse("/settings?saved=1", status_code=303)
 
