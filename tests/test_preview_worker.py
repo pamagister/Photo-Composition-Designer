@@ -223,6 +223,39 @@ def test_worker_error_is_scoped_to_preview_job(tmp_path):
         database.close()
 
 
+def test_worker_uses_live_anniversaries_path(tmp_path):
+    """The worker re-resolves the anniversaries path on every render.
+
+    A runtime change of the global anniversaries file must take effect without
+    restarting the process, otherwise request-side cache keys and worker
+    renders disagree and cause avoidable re-renders.
+    """
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        preview_dir = tmp_path / "previews"
+        first = tmp_path / "first.ini"
+        first.write_text("[Birthdays]\n", encoding="utf-8")
+        second = tmp_path / "second.ini"
+        second.write_text("[Weddings]\n", encoding="utf-8")
+        current = {"path": first}
+        worker = SynchronousPreviewWorker(
+            database,
+            preview_dir=preview_dir,
+            anniversaries_provider=lambda: current["path"],
+        )
+
+        worker.submit(project_id, page_id, max_width=200)
+        after_first = list((preview_dir / "pages").glob("*.jpg"))
+        assert len(after_first) == 1
+
+        current["path"] = second
+        worker.submit(project_id, page_id, max_width=200)
+        after_second = list((preview_dir / "pages").glob("*.jpg"))
+        assert len(after_second) == 2
+    finally:
+        database.close()
+
+
 def test_sync_worker_warmup_is_idempotent(tmp_path):
     """Warm-up calls the detector once per photo identity (P4-W01)."""
     database, project_id, _ = _seed(tmp_path)

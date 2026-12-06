@@ -100,12 +100,14 @@ class PreviewWorker:
         anniversaries_path: Path | None = None,
         object_detector: ObjectDetector | None = None,
         detector_provider: Callable[[], ObjectDetector | None] | None = None,
+        anniversaries_provider: Callable[[], Path | None] | None = None,
     ) -> None:
         self._database = database
         self._preview_dir = preview_dir
         self._anniversaries_path = anniversaries_path
         self._object_detector = object_detector
         self._detector_provider = detector_provider
+        self._anniversaries_provider = anniversaries_provider
         self._queue: queue.PriorityQueue = queue.PriorityQueue()
         self._lock = threading.Lock()
         self._pending: set[PreviewJobKey] = set()
@@ -217,6 +219,12 @@ class PreviewWorker:
             return self._detector_provider()
         return self._object_detector
 
+    def _resolve_anniversaries_path(self) -> Path | None:
+        """Return the anniversaries path from the current app settings."""
+        if self._anniversaries_provider is not None:
+            return self._anniversaries_provider()
+        return self._anniversaries_path
+
     def _run(self) -> None:
         next_cache_cleanup = 0.0
         while True:
@@ -259,7 +267,7 @@ class PreviewWorker:
             rendering = ProjectRenderingService(
                 self._database,
                 preview_dir=self._preview_dir,
-                anniversaries_path=self._anniversaries_path,
+                anniversaries_path=self._resolve_anniversaries_path(),
             )
             current_keys: set[str] = set()
             current_collage_keys: set[str] = set()
@@ -301,7 +309,7 @@ class PreviewWorker:
         rendering = ProjectRenderingService(
             self._database,
             preview_dir=self._preview_dir,
-            anniversaries_path=self._anniversaries_path,
+            anniversaries_path=self._resolve_anniversaries_path(),
             object_detector=self._resolve_detector(),
         )
         rendering.render_preview(
@@ -327,12 +335,14 @@ class SynchronousPreviewWorker:
         anniversaries_path: Path | None = None,
         object_detector: ObjectDetector | None = None,
         detector_provider: Callable[[], ObjectDetector | None] | None = None,
+        anniversaries_provider: Callable[[], Path | None] | None = None,
     ) -> None:
         self._database = database
         self._preview_dir = preview_dir
         self._anniversaries_path = anniversaries_path
         self._object_detector = object_detector
         self._detector_provider = detector_provider
+        self._anniversaries_provider = anniversaries_provider
         self._warmed: set[tuple[int, str, tuple[int, int]]] = set()
         self._last_error: str | None = None
         self._job_errors: dict[PreviewJobKey, str] = {}
@@ -348,6 +358,12 @@ class SynchronousPreviewWorker:
         if self._detector_provider is not None:
             return self._detector_provider()
         return self._object_detector
+
+    def _resolve_anniversaries_path(self) -> Path | None:
+        """Return the anniversaries path from the current app settings."""
+        if self._anniversaries_provider is not None:
+            return self._anniversaries_provider()
+        return self._anniversaries_path
 
     def submit(
         self,
@@ -366,7 +382,7 @@ class SynchronousPreviewWorker:
             rendering = ProjectRenderingService(
                 self._database,
                 preview_dir=self._preview_dir,
-                anniversaries_path=self._anniversaries_path,
+                anniversaries_path=self._resolve_anniversaries_path(),
                 object_detector=self._resolve_detector(),
             )
             rendering.render_preview(

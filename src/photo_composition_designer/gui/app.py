@@ -108,6 +108,7 @@ def create_app(
             preview_dir=settings.preview_dir(),
             anniversaries_path=settings.anniversaries_path,
             detector_provider=detector_provider,
+            anniversaries_provider=lambda: app.state.settings.anniversaries_path,
         )
     else:
         app.state.preview_worker = PreviewWorker(
@@ -115,6 +116,7 @@ def create_app(
             preview_dir=settings.preview_dir(),
             anniversaries_path=settings.anniversaries_path,
             detector_provider=detector_provider,
+            anniversaries_provider=lambda: app.state.settings.anniversaries_path,
         )
     app.mount("/static", NoCacheStaticFiles(directory=str(BASE_DIR / "static")), name="static")
     app.include_router(project_archive.router)
