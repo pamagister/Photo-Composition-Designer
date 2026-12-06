@@ -16,14 +16,16 @@
      data-page-id="{{ page.id }}"
      data-render-revision="{{ page.render_revision }}">
   {% if oob_page_thumb %}
-  <span class="page-thumb-frame" style="--thumb-aspect: {{ frame_aspect }};{% if cropped %} width: {{ page_w_mm / inner_w_mm * 100 }}%; height: {{ page_h_mm / inner_h_mm * 100 }}%; left: {{ -trim_mm / inner_w_mm * 100 }}%; top: {{ -trim_mm / inner_h_mm * 100 }}%;{% endif %}">
-    <img id="page-thumb-preview-{{ page.id }}"
-         class="page-thumb-preview"
-         src="{% if thumb_cache_key %}/projects/{{ project_id }}/preview-assets/{{ thumb_cache_key }}.jpg{% else %}/projects/{{ project_id }}/pages/{{ page.id }}/preview?max_width=200&v={{ page.render_revision }}{% endif %}"
-         alt="" loading="lazy" decoding="async" data-project-id="{{ project_id }}"
-         data-page-id="{{ page.id }}" data-preview-width="200"
-         data-revision="{{ page.render_revision }}" hx-swap-oob="outerHTML">
-  </span>
+  {# The out-of-band thumbnail is swapped into the sidebar by id. It must stay
+     a bare <img>: htmx removes only the element carrying hx-swap-oob, so a
+     wrapper span here would be left behind as an empty gray block in the
+     swapped canvas. The sidebar (project.html) provides the frame wrapper. #}
+  <img id="page-thumb-preview-{{ page.id }}"
+       class="page-thumb-preview"
+       src="{% if thumb_cache_key %}/projects/{{ project_id }}/preview-assets/{{ thumb_cache_key }}.jpg{% else %}/projects/{{ project_id }}/pages/{{ page.id }}/preview?max_width=200&v={{ page.render_revision }}{% endif %}"
+       alt="" loading="lazy" decoding="async" data-project-id="{{ project_id }}"
+       data-page-id="{{ page.id }}" data-preview-width="200"
+       data-revision="{{ page.render_revision }}" hx-swap-oob="outerHTML">
   {% set thumb_page = page %}
   {% set description_hint = show_description_override and not page.hide_description and not page.description %}
   {% set incomplete_hint = (slots | length) > 0 and (assignments | length) < (slots | length) %}

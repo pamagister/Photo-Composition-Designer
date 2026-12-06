@@ -368,6 +368,45 @@ def test_dropzone_drag_assigns_replaces_and_swaps(live_server, browser_page):
     )
 
 
+def test_drop_leaves_no_empty_thumb_frame_in_canvas(live_server, browser_page):
+    """Regression: the OOB thumbnail must not leave an empty gray block behind.
+
+    The out-of-band thumbnail is a bare <img> so htmx removes it cleanly. A
+    wrapper span in the fragment would survive the swap as an empty
+    ``.page-thumb-frame`` that renders as a large gray block above the editor.
+    """
+    page = browser_page
+    photo_ids = live_server["photo_ids"]
+    page_id = live_server["page_ids"][0]
+    _open_editor(page, live_server, page_id)
+
+    # No leftover frame inside the canvas before the drop.
+    expect(page.locator(".editor-canvas .page-thumb-frame")).to_have_count(0)
+
+    page.locator(f'.unused-item[data-photo-id="{photo_ids[0]}"]').drag_to(
+        page.locator('.slot-dropzone[data-slot-key="slot_0"]')
+    )
+    expect(_slot(page, "slot_0").locator("img")).to_have_attribute(
+        "data-photo-id", str(photo_ids[0])
+    )
+
+    # The swap must not introduce an empty frame wrapper in the canvas.
+    expect(page.locator(".editor-canvas .page-thumb-frame")).to_have_count(0)
+
+    # The sidebar thumbnail is still updated out-of-band: its revision matches
+    # the canvas revision and it has image data.
+    page.wait_for_function(
+        """(pageId) => {
+          const canvas = document.querySelector('.editor-canvas');
+          const thumb = document.getElementById(`page-thumb-preview-${pageId}`);
+          return canvas && thumb &&
+            thumb.dataset.revision === canvas.dataset.renderRevision &&
+            thumb.complete && thumb.naturalWidth > 1;
+        }""",
+        arg=page_id,
+    )
+
+
 def test_dragging_selected_photos_assigns_target_then_next_empty_slot(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]
