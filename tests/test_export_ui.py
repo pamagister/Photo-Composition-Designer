@@ -128,6 +128,7 @@ def test_export_page_shows_effective_profile_and_actions(
     assert 'name="folder"' in response.text
     assert 'name="jpg"' in response.text
     assert 'name="pdf"' in response.text
+    assert 'name="pdf_continuous"' in response.text
     assert 'name="dpi"' in response.text
     assert 'name="jpeg_quality"' in response.text
     assert f"project_{project_id}" in response.text
@@ -209,6 +210,42 @@ def test_web_export_pdf_only_writes_no_page_images(
     assert "Download PDF" in response.text
     output_dir = gui_settings.export_dir() / "pdf-only"
     assert list(output_dir.glob("page_*")) == []
+    assert (output_dir / "output.pdf").read_bytes().startswith(b"%PDF-")
+
+
+def test_web_export_continuous_requires_pdf(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "cont-bad", "jpg": "1", "pdf": "", "pdf_continuous": "1"},
+    )
+
+    assert response.status_code == 400
+    assert "Continuous-flip ordering requires the PDF format" in response.text
+
+
+def test_web_export_continuous_pdf_order(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={
+            "folder": "continuous",
+            "jpg": "",
+            "pdf": "1",
+            "pdf_continuous": "1",
+            "dpi": "100",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "Download PDF" in response.text
+    output_dir = gui_settings.export_dir() / "continuous"
     assert (output_dir / "output.pdf").read_bytes().startswith(b"%PDF-")
 
 

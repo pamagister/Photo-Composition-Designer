@@ -258,6 +258,7 @@ def run_export(
     folder: Annotated[str, Form()] = "",
     jpg: Annotated[str, Form()] = "",
     pdf: Annotated[str, Form()] = "",
+    pdf_continuous: Annotated[str, Form()] = "",
     dpi: Annotated[str, Form()] = "",
     jpeg_quality: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
@@ -273,6 +274,8 @@ def run_export(
         write_pdf = bool(pdf)
         if not write_jpg and not write_pdf:
             raise ValueError("Select at least one export format: JPG or PDF.")
+        if pdf_continuous.strip() and not write_pdf:
+            raise ValueError("Continuous-flip ordering requires the PDF format.")
         effective_dpi = int(requested_dpi) if requested_dpi else profile.size.dpi
         if effective_dpi < 1:
             raise ValueError("DPI must be at least 1")
@@ -300,6 +303,7 @@ def run_export(
             image_format="JPEG",
             jpeg_quality=effective_quality,
             dpi=effective_dpi,
+            pdf_continuous=bool(pdf_continuous.strip()),
             progress=lambda completed, total: progress.update(project_id, completed, total),
         )
         request.app.state.export_paths.add(target.resolve())

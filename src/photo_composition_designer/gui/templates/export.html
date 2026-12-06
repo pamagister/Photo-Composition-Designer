@@ -61,6 +61,19 @@
       </div>
     </div>
     <div class="form-row">
+      <div class="field checkbox-field">
+        <label for="export-pdf-continuous" title="Orders the PDF for a top-bound, double-sided calendar: all front pages in order, then all back pages after a single 180° turn, so you can flip continuously instead of rotating after every page.">
+          <input type="checkbox" id="export-pdf-continuous" name="pdf_continuous" value="1">
+          Continuous-flip page order (PDF)
+        </label>
+        <p class="muted">
+          For top-bound, double-sided printing: all front pages first, then all
+          back pages after one turn, so you flip continuously instead of rotating
+          the calendar after every page.
+        </p>
+      </div>
+    </div>
+    <div class="form-row">
       <div class="field export-quality-field">
         <label for="export-dpi">DPI</label>
         <input id="export-dpi" type="number" min="1" name="dpi" value="{{ dpi }}" required>

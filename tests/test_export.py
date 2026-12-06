@@ -30,7 +30,7 @@ def _write_photo(path: Path, color: tuple[int, int, int] = (255, 0, 0)) -> None:
     Image.new("RGB", (40, 30), color).save(path)
 
 
-def _setup_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def _setup_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, page_count: int = 2):
     monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
 
@@ -38,7 +38,7 @@ def _setup_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     service = ProjectService(database)
     project = service.create_project(
         name="Export",
-        page_count=2,
+        page_count=page_count,
         start_date=datetime(2027, 1, 4),
         settings={},
         output_profile={},
@@ -46,8 +46,8 @@ def _setup_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
 
     source = tmp_path / "source"
-    for i in range(4):
-        _write_photo(source / f"p{i}.jpg", (i * 50, 0, 0))
+    for i in range(page_count * 2):
+        _write_photo(source / f"p{i}.jpg", (i * 10 % 256, 0, 0))
     inventory = InventoryService(database)
     root = inventory.add_source_root(project.id, source)
     inventory.scan(project.id, source_root_id=root.id)
@@ -194,3 +194,61 @@ def test_render_project_reports_progress(tmp_path, monkeypatch):
     assert updates[0] == (0, 2)
     assert updates[-1] == (2, 2)
     assert [completed for completed, _ in updates] == [0, 1, 2]
+
+
+def test_continuous_pdf_order_pairs_fronts_and_backs():
+    from photo_composition_designer.io.export import continuous_pdf_order
+
+    assert continuous_pdf_order(0) == []
+    assert continuous_pdf_order(1) == [0]
+    assert continuous_pdf_order(2) == [0, 1]
+    assert continuous_pdf_order(4) == [0, 3, 1, 2]
+    assert continuous_pdf_order(5) == [0, 4, 1, 3, 2]
+    # 58 pages (1 cover + 57 week pages): fronts 1..29 then backs 58..30.
+    order = continuous_pdf_order(58)
+    assert order[:4] == [0, 57, 1, 56]
+    assert order[-2:] == [28, 29]
+    assert sorted(order) == list(range(58))
+
+
+def test_render_project_continuous_pdf_reorders_pages(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch, page_count=4)
+    exporter = ProjectExporter(database)
+    captured: dict[str, list[str]] = {}
+
+    def fake_write_pdf(self, images, output_path, *, dpi):
+        captured["order"] = [Path(path).stem for path in images]
+        return Path(output_path)
+
+    monkeypatch.setattr(ProjectExporter, "_write_pdf", fake_write_pdf)
+
+    exporter.render_project(
+        project_id,
+        tmp_path / "continuous",
+        write_pdf=True,
+        write_pages=False,
+        pdf_continuous=True,
+    )
+
+    assert captured["order"] == ["page_000", "page_003", "page_001", "page_002"]
+
+
+def test_render_project_default_pdf_keeps_project_order(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch, page_count=4)
+    exporter = ProjectExporter(database)
+    captured: dict[str, list[str]] = {}
+
+    def fake_write_pdf(self, images, output_path, *, dpi):
+        captured["order"] = [Path(path).stem for path in images]
+        return Path(output_path)
+
+    monkeypatch.setattr(ProjectExporter, "_write_pdf", fake_write_pdf)
+
+    exporter.render_project(
+        project_id,
+        tmp_path / "ordered",
+        write_pdf=True,
+        write_pages=False,
+    )
+
+    assert captured["order"] == ["page_000", "page_001", "page_002", "page_003"]

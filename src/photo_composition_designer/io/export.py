@@ -27,6 +27,24 @@ from photo_composition_designer.render.page import PageComposer
 _IMAGE_SUFFIXES = {"JPEG": ".jpg", "PNG": ".png"}
 
 
+def continuous_pdf_order(count: int) -> list[int]:
+    """Return page indices for continuous top-bound duplex flipping.
+
+    Fronts are read in order, then the calendar is turned once and the backs
+    are read in reverse sheet order. For ``count`` pages the sequence is
+    ``[0, count - 1, 1, count - 2, 2, ...]`` (0-based indices).
+    """
+    order: list[int] = []
+    left, right = 0, count - 1
+    while left <= right:
+        order.append(left)
+        if right != left:
+            order.append(right)
+        left += 1
+        right -= 1
+    return order
+
+
 @dataclass(frozen=True)
 class ExportResult:
     """Outcome of a project export."""
@@ -174,6 +192,7 @@ class ProjectExporter:
         image_format: str = "PNG",
         jpeg_quality: int | None = None,
         dpi: int | None = None,
+        pdf_continuous: bool = False,
         progress: Callable[[int, int], None] | None = None,
     ) -> ExportResult:
         """Render all pages in project order and write the requested outputs.
@@ -182,6 +201,11 @@ class ProjectExporter:
         is always composed from a lossless render of each page, so disabling the
         JPEG output does not reduce the PDF quality. Missing or unavailable
         assets are reported as warnings instead of aborting the export.
+
+        When ``pdf_continuous`` is true the PDF pages are reordered for
+        continuous flipping of a top-bound, double-sided calendar: all fronts in
+        order, then all backs after a single turn. The individual page images
+        are always written in project order and are unaffected.
 
         ``progress`` is called with ``(completed, total)`` before rendering and
         after every page, including pages that could not be rendered. This lets
@@ -256,6 +280,10 @@ class ProjectExporter:
 
             pdf_path: Path | None = None
             if write_pdf and pdf_sources:
+                if pdf_continuous:
+                    pdf_sources = [
+                        pdf_sources[index] for index in continuous_pdf_order(len(pdf_sources))
+                    ]
                 pdf_path = self._write_pdf(
                     pdf_sources,
                     output_dir / "output.pdf",
@@ -297,4 +325,10 @@ class ProjectExporter:
                 image.close()
 
 
-__all__ = ["ExportProgress", "ExportProgressTracker", "ExportResult", "ProjectExporter"]
+__all__ = [
+    "ExportProgress",
+    "ExportProgressTracker",
+    "ExportResult",
+    "ProjectExporter",
+    "continuous_pdf_order",
+]
