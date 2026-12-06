@@ -207,55 +207,50 @@
     <legend>Margins and layout</legend>
     <div class="settings-grid">
       <div class="field">
-        <label for="layout-margin-top">Top margin (mm)</label>
+        <label for="layout-margin-top" title="Blank space between the top page edge and the photo collage.">Top margin (mm)</label>
         <input id="layout-margin-top" type="number" min="0" step="0.1"
                name="layout.margin_top"
                value="{{ values['layout.margin_top'] }}" required>
       </div>
       <div class="field">
-        <label for="layout-margin-bottom">Bottom margin (mm)</label>
+        <label for="layout-margin-bottom" title="Blank space between the calendar area and the bottom page edge.">Bottom margin (mm)</label>
         <input id="layout-margin-bottom" type="number" min="0" step="0.1"
                name="layout.margin_bottom"
                value="{{ values['layout.margin_bottom'] }}" required>
       </div>
       <div class="field">
-        <label for="layout-margin-sides">Side margin (mm)</label>
+        <label for="layout-margin-sides" title="Left and right margin for the photo collage. Photos can bleed to the page edge (borderless); the calendar text is positioned by the calendar side margin instead.">Side margin (mm)</label>
         <input id="layout-margin-sides" type="number" min="0" step="0.1"
                name="layout.margin_sides"
                value="{{ values['layout.margin_sides'] }}" required>
       </div>
       <div class="field">
-        <label for="layout-calendar-side-margin">Calendar side margin (mm)</label>
+        <label for="layout-calendar-side-margin" title="Absolute margin from the page edge for the calendar text, map and description. Keeps them clear of the print trim while photos stay borderless.">Calendar side margin (mm)</label>
         <input id="layout-calendar-side-margin" type="number" min="0" step="0.1"
                name="layout.calendar_side_margin"
                value="{{ values['layout.calendar_side_margin'] }}" required>
-        <p class="muted">
-          Absolute margin from the page edge for the calendar text, map and
-          description. Keeps them clear of the print trim while photos stay
-          borderless.
-        </p>
       </div>
       <div class="field">
-        <label for="layout-spacing">Slot spacing (mm)</label>
+        <label for="layout-spacing" title="Gap between the photo slots in the collage.">Slot spacing (mm)</label>
         <input id="layout-spacing" type="number" min="0" step="0.1"
                name="layout.spacing"
                value="{{ values['layout.spacing'] }}" required>
       </div>
       <div class="field">
-        <label for="layout-text-margin">Text margin (mm)</label>
+        <label for="layout-text-margin" title="Vertical gap between the page description and the calendar strip.">Text margin (mm)</label>
         <input id="layout-text-margin" type="number" min="0" step="0.1"
                name="layout.text_margin"
                value="{{ values['layout.text_margin'] }}" required>
       </div>
       <div class="field">
-        <label for="layout-description-alignment">Description alignment</label>
+        <label for="layout-description-alignment" title="Horizontal alignment of the page description text.">Description alignment</label>
         <select id="layout-description-alignment" name="layout.description_alignment">
           <option value="left" {% if values['layout.description_alignment'] == 'left' %}selected{% endif %}>Left</option>
           <option value="center" {% if values['layout.description_alignment'] == 'center' %}selected{% endif %}>Center</option>
         </select>
       </div>
       <div class="field">
-        <label for="layout-score">Image score factor</label>
+        <label for="layout-score" title="Weight of image quality when the automatic layout ranks photos. Higher values favour sharper images.">Image score factor</label>
         <input id="layout-score" type="number" min="0" step="0.1"
                name="layout.image_score_factor"
                value="{{ values['layout.image_score_factor'] }}" required>
@@ -310,19 +305,15 @@
       </div>
       <div class="map-detail-fields">
         <div class="field">
-          <label for="geo-extension">Minimal map extension</label>
+          <label for="geo-extension" title="Minimum area around the recorded location that the map always shows.">Minimal map extension</label>
           <input id="geo-extension" type="number" min="0"
                  name="geo.minimal_extension"
                  value="{{ values['geo.minimal_extension'] }}" required>
         </div>
         <div class="field">
-          <label for="geo-size">Map size</label>
+          <label for="geo-size" title="Width for a horizontal calendar; a vertical calendar uses its cross-axis size.">Map size</label>
           <input id="geo-size" type="number" min="1" name="geo.map_size"
                  value="{{ values['geo.map_size'] }}" required>
-          <p class="muted">
-            Width for a horizontal calendar; a vertical calendar uses its
-            cross-axis size.
-          </p>
         </div>
       </div>
     </div>

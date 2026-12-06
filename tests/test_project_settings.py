@@ -123,6 +123,20 @@ def test_settings_page_shows_current_profile(client: TestClient):
     assert "Duplicate project" not in response.text
 
 
+def test_settings_page_shows_calendar_side_margin_tooltip(client: TestClient):
+    project_id = _create_project(client)
+
+    response = client.get(f"/projects/{project_id}/settings")
+
+    assert response.status_code == 200
+    # The explanation is a hover tooltip on the label, not static body text.
+    assert (
+        'for="layout-calendar-side-margin" title="Absolute margin from the page edge '
+        "for the calendar text, map and description." in response.text
+    )
+    assert response.text.count("Absolute margin from the page edge") == 1
+
+
 def test_settings_page_has_top_and_bottom_save_and_cancel(client: TestClient):
     project_id = _create_project(client)
 
