@@ -165,7 +165,7 @@ def _render_calendar_strip(
     force_calendar: bool = False,
 ) -> Image.Image:
     calendar_height = mm_to_px(profile.size.calendar_height, profile.size.dpi)
-    margin_sides = mm_to_px(profile.layout.margin_sides, profile.size.dpi)
+    calendar_side_margin = mm_to_px(profile.layout.calendar_side_margin, profile.size.dpi)
     renderer = CalendarRenderer(
         backgroundColor=Color.from_hex(profile.style.background_color).to_pil(),
         fontLarge=settings.style.fontLarge.value,
@@ -176,7 +176,7 @@ def _render_calendar_strip(
         holidayCountries=list(profile.calendar.holiday_countries),
         useShortDayNames=profile.calendar.use_short_day_names,
         useShortMonthNames=profile.calendar.use_short_month_names,
-        marginSides=margin_sides,
+        marginSides=calendar_side_margin,
         anniversaries=page.anniversaries,
         dpi=profile.size.dpi,
         horizontal=profile.calendar.horizontal_orientation,
@@ -204,6 +204,7 @@ def prepare_collage(
     background = Color.from_hex(profile.style.background_color).to_pil()
 
     margin_sides = mm_to_px(profile.layout.margin_sides, dpi)
+    calendar_side_margin = mm_to_px(profile.layout.calendar_side_margin, dpi)
     margin_top = mm_to_px(profile.layout.margin_top, dpi)
     margin_bottom = mm_to_px(profile.layout.margin_bottom, dpi)
     spacing = mm_to_px(profile.layout.spacing, dpi)
@@ -227,8 +228,8 @@ def prepare_collage(
     calendar_top = content_bottom - calendar_height if has_bottom_strip else content_bottom
 
     map_width = _map_width(profile, calendar_height)
-    map_x = page_width - margin_sides - map_width
-    min_calendar_width = 2 * margin_sides + spacing
+    map_x = page_width - calendar_side_margin - map_width
+    min_calendar_width = 2 * calendar_side_margin + spacing
     map_mode = profile.geo.map_mode
     # The map is a bottom-right companion of the calendar strip. Without a
     # visible calendar there is no map, regardless of the global map mode.
@@ -265,7 +266,7 @@ def prepare_collage(
                 width_px=calendar_width,
                 font=profile.style.font_description.to_font(),
                 spacing_px=0,
-                margin_side_px=margin_sides,
+                margin_side_px=calendar_side_margin,
                 background_color=background,
                 dpi=dpi,
             ).generate(page.description, alignment=description_alignment)

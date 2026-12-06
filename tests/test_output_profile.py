@@ -91,6 +91,8 @@ def test_layout_text_margin_and_description_alignment():
 
     assert profile.layout.text_margin == 1.5
     assert profile.layout.description_alignment == "left"
+    assert profile.layout.margin_sides == 1
+    assert profile.layout.calendar_side_margin == 5
 
     changed = OutputProfile.from_dict(
         {"layout": {"text_margin": 2.5, "description_alignment": "center"}}

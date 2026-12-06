@@ -341,7 +341,8 @@ class LayoutProfile:
 
     margin_top: int = 6
     margin_bottom: int = 3
-    margin_sides: int = 3
+    margin_sides: int = 1
+    calendar_side_margin: int = 5
     spacing: int = 2
     text_margin: float = 1.5
     description_alignment: str = "left"
@@ -355,6 +356,7 @@ class LayoutProfile:
             "margin_top": self.margin_top,
             "margin_bottom": self.margin_bottom,
             "margin_sides": self.margin_sides,
+            "calendar_side_margin": self.calendar_side_margin,
             "spacing": self.spacing,
             "text_margin": self.text_margin,
             "description_alignment": self.description_alignment,
@@ -390,6 +392,12 @@ class LayoutProfile:
             ),
             margin_sides=_int_or(
                 data.get("margin_sides"), "margin_sides", defaults.margin_sides, minimum=0
+            ),
+            calendar_side_margin=_int_or(
+                data.get("calendar_side_margin"),
+                "calendar_side_margin",
+                defaults.calendar_side_margin,
+                minimum=0,
             ),
             spacing=_int_or(data.get("spacing"), "spacing", defaults.spacing, minimum=0),
             text_margin=_float_or(
@@ -475,6 +483,7 @@ class OutputProfile:
                 margin_top=settings.layout.marginTop.value,
                 margin_bottom=settings.layout.marginBottom.value,
                 margin_sides=settings.layout.marginSides.value,
+                calendar_side_margin=settings.layout.calendarSideMargin.value,
                 spacing=settings.layout.spacing.value,
                 text_margin=settings.layout.textMargin.value,
                 description_alignment=settings.layout.descriptionAlignment.value,
@@ -509,6 +518,7 @@ class OutputProfile:
         settings.layout.marginTop.value = self.layout.margin_top
         settings.layout.marginBottom.value = self.layout.margin_bottom
         settings.layout.marginSides.value = self.layout.margin_sides
+        settings.layout.calendarSideMargin.value = self.layout.calendar_side_margin
         settings.layout.spacing.value = self.layout.spacing
         settings.layout.textMargin.value = self.layout.text_margin
         settings.layout.descriptionAlignment.value = self.layout.description_alignment

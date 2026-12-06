@@ -48,6 +48,7 @@ _INT_FIELDS = (
     "layout.margin_top",
     "layout.margin_bottom",
     "layout.margin_sides",
+    "layout.calendar_side_margin",
     "layout.spacing",
 )
 
@@ -196,6 +197,7 @@ def _values_from_profile(profile: OutputProfile) -> dict[str, Any]:
         "layout.margin_top": profile.layout.margin_top,
         "layout.margin_bottom": profile.layout.margin_bottom,
         "layout.margin_sides": profile.layout.margin_sides,
+        "layout.calendar_side_margin": profile.layout.calendar_side_margin,
         "layout.spacing": profile.layout.spacing,
         "layout.text_margin": profile.layout.text_margin,
         "layout.description_alignment": profile.layout.description_alignment,

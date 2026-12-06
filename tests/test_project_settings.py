@@ -81,6 +81,7 @@ def _settings_form(**overrides: str) -> dict[str, str]:
         "layout.margin_top": str(profile.layout.margin_top),
         "layout.margin_bottom": str(profile.layout.margin_bottom),
         "layout.margin_sides": str(profile.layout.margin_sides),
+        "layout.calendar_side_margin": str(profile.layout.calendar_side_margin),
         "layout.spacing": str(profile.layout.spacing),
         "layout.text_margin": str(profile.layout.text_margin),
         "layout.description_alignment": profile.layout.description_alignment,
@@ -115,6 +116,7 @@ def test_settings_page_shows_current_profile(client: TestClient):
     assert 'value="300"' in response.text
     assert 'name="geo.map_mode"' in response.text
     assert 'name="layout.text_margin"' in response.text
+    assert 'name="layout.calendar_side_margin"' in response.text
     assert 'name="layout.description_alignment"' in response.text
     assert 'name="layout.auto_target_slots"' not in response.text
     assert 'name="layout.generate_pdf"' not in response.text

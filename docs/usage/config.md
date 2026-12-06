@@ -30,7 +30,8 @@ Generated from `photo_composition_designer.core.settings.Settings` defaults.
 | `size.jpgQuality` | `90` |
 | `layout.marginTop` | `6` |
 | `layout.marginBottom` | `3` |
-| `layout.marginSides` | `3` |
+| `layout.marginSides` | `1` |
+| `layout.calendarSideMargin` | `5` |
 | `layout.spacing` | `2` |
 | `layout.textMargin` | `1.5` |
 | `layout.descriptionAlignment` | `'left'` |

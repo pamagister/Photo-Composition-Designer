@@ -224,6 +224,17 @@
                value="{{ values['layout.margin_sides'] }}" required>
       </div>
       <div class="field">
+        <label for="layout-calendar-side-margin">Calendar side margin (mm)</label>
+        <input id="layout-calendar-side-margin" type="number" min="0"
+               name="layout.calendar_side_margin"
+               value="{{ values['layout.calendar_side_margin'] }}" required>
+        <p class="muted">
+          Absolute margin from the page edge for the calendar text, map and
+          description. Keeps them clear of the print trim while photos stay
+          borderless.
+        </p>
+      </div>
+      <div class="field">
         <label for="layout-spacing">Slot spacing (mm)</label>
         <input id="layout-spacing" type="number" min="0" name="layout.spacing"
                value="{{ values['layout.spacing'] }}" required>
@@ -247,21 +258,23 @@
                name="layout.image_score_factor"
                value="{{ values['layout.image_score_factor'] }}" required>
       </div>
-      <div class="field checkbox-field">
-        <label for="layout-rounded">
-          <input type="checkbox" id="layout-rounded"
-                 name="layout.use_rounded_corners" value="1"
-                 {% if values['layout.use_rounded_corners'] %}checked{% endif %}>
-          Rounded photo corners
-        </label>
-      </div>
-      <div class="field checkbox-field">
-        <label for="layout-description">
-          <input type="checkbox" id="layout-description"
-                 name="layout.use_photo_description" value="1"
-                 {% if values['layout.use_photo_description'] %}checked{% endif %}>
-          Render page description
-        </label>
+      <div class="settings-wide settings-checkbox-row">
+        <div class="field checkbox-field">
+          <label for="layout-rounded">
+            <input type="checkbox" id="layout-rounded"
+                   name="layout.use_rounded_corners" value="1"
+                   {% if values['layout.use_rounded_corners'] %}checked{% endif %}>
+            Rounded photo corners
+          </label>
+        </div>
+        <div class="field checkbox-field">
+          <label for="layout-description">
+            <input type="checkbox" id="layout-description"
+                   name="layout.use_photo_description" value="1"
+                   {% if values['layout.use_photo_description'] %}checked{% endif %}>
+            Render page description
+          </label>
+        </div>
       </div>
     </div>
   </fieldset>

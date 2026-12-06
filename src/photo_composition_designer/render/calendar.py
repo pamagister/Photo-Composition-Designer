@@ -96,7 +96,7 @@ class CalendarRenderer:
     @classmethod
     def from_config(cls, config: ConfigParameterManager) -> CalendarRenderer:
         """Factory function to create CalendarGenerator using the config manager."""
-        margin_sides_px = mm_to_px(config.layout.marginSides.value, config.size.dpi.value)
+        margin_sides_px = mm_to_px(config.layout.calendarSideMargin.value, config.size.dpi.value)
 
         # Resolve anniversaries config:
         # if a file path (or string) is provided, load it via Anniversaries

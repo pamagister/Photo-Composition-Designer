@@ -1413,6 +1413,13 @@ summary {
   grid-column: 1 / -1;
 }
 
+/* Keep related toggles together on one full-width row. */
+.settings-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+
 /* Calendar and Map groups use a fixed two-column split so related controls
  * stay grouped instead of flowing with the generic auto-fit grid. */
 .calendar-settings-grid {

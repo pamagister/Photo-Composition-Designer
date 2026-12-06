@@ -34,7 +34,7 @@ class DescriptionRenderer:
         """Creates a DescriptionRenderer from a ConfigParameterManager instance."""
         width_px = mm_to_px(config.size.width.value, config.size.dpi.value)
         spacing_px = mm_to_px(config.layout.spacing.value, config.size.dpi.value)
-        margin_side_px = mm_to_px(config.layout.marginSides.value, config.size.dpi.value)
+        margin_side_px = mm_to_px(config.layout.calendarSideMargin.value, config.size.dpi.value)
 
         return cls(
             width_px=width_px,

@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from photo_composition_designer.core.helpers import mm_to_px
 from photo_composition_designer.core.output_profile import OutputProfile, SizeProfile
@@ -149,7 +149,7 @@ def test_calendar_strip_stays_within_side_margins():
     )
 
     dpi = profile.size.dpi
-    margin_sides = mm_to_px(profile.layout.margin_sides, dpi)
+    calendar_side_margin = mm_to_px(profile.layout.calendar_side_margin, dpi)
     margin_bottom = mm_to_px(profile.layout.margin_bottom, dpi)
     calendar_height = mm_to_px(profile.size.calendar_height, dpi)
     calendar_top = image.height - margin_bottom - calendar_height
@@ -163,8 +163,44 @@ def test_calendar_strip_stays_within_side_margins():
     ]
 
     assert content_x
-    assert min(content_x) >= margin_sides - 8
-    assert max(content_x) <= image.width - margin_sides + 2
+    assert min(content_x) >= calendar_side_margin - 8
+    assert max(content_x) <= image.width - calendar_side_margin + 2
+
+
+def test_calendar_side_margin_is_independent_of_side_margin():
+    # The calendar strip is positioned by the absolute calendar side margin, so
+    # changing the photo side margin must not move the calendar content.
+    base = OutputProfile.default()
+    narrow = replace(base, layout=replace(base.layout, margin_sides=0))
+    wide = replace(base, layout=replace(base.layout, margin_sides=12))
+
+    page = _blank_page(output_profile=base, hide_local_map=True)
+    strip_base = prepare_collage(page, base).calendar_strip
+    strip_narrow = prepare_collage(replace(page, output_profile=narrow), narrow).calendar_strip
+    strip_wide = prepare_collage(replace(page, output_profile=wide), wide).calendar_strip
+
+    assert strip_base is not None
+    assert strip_narrow is not None
+    assert strip_wide is not None
+    assert ImageChops.difference(strip_base, strip_narrow).getbbox() is None
+    assert ImageChops.difference(strip_base, strip_wide).getbbox() is None
+
+
+def test_calendar_side_margin_moves_calendar_content():
+    # A larger calendar side margin must push the calendar content inward.
+    base = OutputProfile.default()
+    inset = replace(
+        base,
+        layout=replace(base.layout, calendar_side_margin=base.layout.calendar_side_margin + 10),
+    )
+
+    page = _blank_page(output_profile=base, hide_local_map=True)
+    strip_base = prepare_collage(page, base).calendar_strip
+    strip_inset = prepare_collage(replace(page, output_profile=inset), inset).calendar_strip
+
+    assert strip_base is not None
+    assert strip_inset is not None
+    assert ImageChops.difference(strip_base, strip_inset).getbbox() is not None
 
 
 def _is_red(pixel: tuple[int, int, int]) -> bool:
@@ -345,7 +381,7 @@ def test_render_page_shows_photo_location_map(tmp_path):
             render_input = replace(rendering.build_input(connection, page), title_page=False)
             image = composer.render(render_input)
 
-        margin_sides = mm_to_px(profile.layout.margin_sides, 300)
+        margin_sides = mm_to_px(profile.layout.calendar_side_margin, 300)
         margin_bottom = mm_to_px(profile.layout.margin_bottom, 300)
         map_x = image.width - margin_sides - map_width
         map_y = image.height - margin_bottom - map_height // 2
@@ -598,7 +634,7 @@ def test_map_spans_description_and_calendar_column():
     dpi = always_profile.size.dpi
     spacing = mm_to_px(always_profile.layout.spacing, dpi)
     map_width = mm_to_px(always_profile.geo.map_size, dpi)
-    margin_sides = mm_to_px(always_profile.layout.margin_sides, dpi)
+    margin_sides = mm_to_px(always_profile.layout.calendar_side_margin, dpi)
     page_width = always_profile.page_size_px()[0]
     assert prepared.map_top == prepared.box.top + prepared.box.height + spacing
     assert prepared.map_top < prepared.calendar_top
@@ -613,7 +649,7 @@ def test_map_uses_spacing_and_rounded_corners():
     dpi = map_profile.size.dpi
     page_width, page_height = map_profile.page_size_px()
     spacing = mm_to_px(map_profile.layout.spacing, dpi)
-    margin_sides = mm_to_px(map_profile.layout.margin_sides, dpi)
+    margin_sides = mm_to_px(map_profile.layout.calendar_side_margin, dpi)
     margin_bottom = mm_to_px(map_profile.layout.margin_bottom, dpi)
     calendar_height = mm_to_px(map_profile.size.calendar_height, dpi)
     text_margin = mm_to_px(map_profile.layout.text_margin, dpi)
@@ -717,7 +753,7 @@ def test_description_alignment_default_left_and_page_center_override():
     assert forced_box[0] == left_box[0]
 
     width = centered.description_image.width
-    margin_sides = mm_to_px(profile.layout.margin_sides, profile.size.dpi)
+    margin_sides = mm_to_px(profile.layout.calendar_side_margin, profile.size.dpi)
     for box in (center_box, inherited_box):
         assert box[0] >= margin_sides - 2
         assert box[2] <= width - margin_sides + 2
