@@ -348,6 +348,35 @@ class ProjectRenderingService:
         encoded = json.dumps(payload, sort_keys=True).encode()
         return hashlib.sha256(encoded).hexdigest()[:24]
 
+    def collage_cache_key(
+        self,
+        page: CalendarPage,
+        profile: OutputProfile,
+        *,
+        max_width: int,
+        mode: str = "preview",
+    ) -> str:
+        """Return a cache key for the collage layer of one page preview.
+
+        The collage depends only on the photos, layout and page geometry, so the
+        key deliberately omits the anniversaries signature. A calendar-only
+        change (for example editing ``anniversaries.ini``) reuses the cached
+        collage instead of re-decoding every slot photo.
+        """
+        payload = {
+            "cache_version": RENDER_CACHE_VERSION,
+            "layer": "collage",
+            "page_index": page.page_index,
+            "revision": page.render_revision,
+            "layout_id": page.layout_id,
+            "layout_version": page.layout_version,
+            "profile": profile.profile_hash(),
+            "mode": mode,
+            "max_width": max_width,
+        }
+        encoded = json.dumps(payload, sort_keys=True).encode()
+        return hashlib.sha256(encoded).hexdigest()[:24]
+
     def _anniversaries_signature(self) -> tuple[str, int, int, str]:
         path = self._anniversaries_path or (get_base_path() / "anniversaries.ini")
         try:
@@ -380,6 +409,7 @@ class ProjectRenderingService:
         """
         if self._preview_dir is None:
             raise RuntimeError("preview directory is not configured")
+        preview_dir = self._preview_dir
 
         connection = self._database.connect()
         page = PageRepository(connection).get(page_id)
@@ -388,16 +418,26 @@ class ProjectRenderingService:
         profile = self.profile_for(connection, project_id)
 
         # Derive the draft profile from the full profile and the requested
-        # preview width. The key uses the draft profile's hash so a draft
+        # preview width. The key uses the draft profile's hash, so a draft
         # render is distinguished from a full render.
         draft = draft_profile(profile, max_width)
         key = self.preview_cache_key(page, draft, max_width=max_width, mode=mode)
-        target = self._preview_dir / "pages" / f"{key}.jpg"
+        target = preview_dir / "pages" / f"{key}.jpg"
         if target.is_file():
             return target
 
         render_input = replace(self.build_input(connection, page), output_profile=draft)
-        image = self._composer.render(render_input)
+        prepared = self._composer.prepare(render_input)
+        collage = self._load_or_render_collage(
+            page,
+            render_input,
+            draft,
+            prepared,
+            preview_dir=preview_dir,
+            max_width=max_width,
+            mode=mode,
+        )
+        image = self._composer.compose(render_input, prepared, collage)
         write_preview(
             image,
             target,
@@ -405,6 +445,42 @@ class ProjectRenderingService:
             quality=profile.size.jpeg_quality,
         )
         return target
+
+    def _load_or_render_collage(
+        self,
+        page: CalendarPage,
+        render_input: PageRenderInput,
+        profile: OutputProfile,
+        prepared: PreparedCollage,
+        *,
+        preview_dir: Path,
+        max_width: int,
+        mode: str,
+    ) -> Image.Image | None:
+        """Return the collage layer, reusing a cached one when still valid.
+
+        The collage is the expensive part of a preview render (photo decode and
+        resize). It is cached on disk under a key that excludes the anniversaries
+        signature, so a calendar-only change reuses it. ``None`` means the page
+        has no layout and therefore no collage to render or cache.
+        """
+        if render_input.layout is None:
+            return None
+        key = self.collage_cache_key(page, profile, max_width=max_width, mode=mode)
+        path = preview_dir / "collage" / f"{key}.jpg"
+        if path.is_file():
+            with Image.open(path) as cached:
+                return cached.convert("RGB")
+        collage = self._composer.render_collage(render_input, prepared)
+        if collage is None:
+            return None
+        write_preview(
+            collage,
+            path,
+            max_width=collage.width,
+            quality=profile.size.jpeg_quality,
+        )
+        return collage
 
     def preview_cache_path(
         self,
@@ -431,6 +507,32 @@ class ProjectRenderingService:
         draft = draft_profile(profile, max_width)
         key = self.preview_cache_key(page, draft, max_width=max_width, mode=mode)
         return self._preview_dir / "pages" / f"{key}.jpg"
+
+    def collage_cache_path(
+        self,
+        project_id: int,
+        page_id: int,
+        *,
+        max_width: int = DEFAULT_PREVIEW_WIDTH,
+        mode: str = "preview",
+    ) -> Path:
+        """Return the path where a page's collage layer would be cached.
+
+        This does not render anything; it only computes the path from the collage
+        cache key. Callers can check ``path.is_file()`` to determine whether the
+        collage layer is already cached for the current revision.
+        """
+        if self._preview_dir is None:
+            raise RuntimeError("preview directory is not configured")
+
+        connection = self._database.connect()
+        page = PageRepository(connection).get(page_id)
+        if page is None or page.project_id != project_id:
+            raise ProjectNotFoundError(f"page {page_id} does not exist")
+        profile = self.profile_for(connection, project_id)
+        draft = draft_profile(profile, max_width)
+        key = self.collage_cache_key(page, draft, max_width=max_width, mode=mode)
+        return self._preview_dir / "collage" / f"{key}.jpg"
 
 
 def preview_cache_key_for(

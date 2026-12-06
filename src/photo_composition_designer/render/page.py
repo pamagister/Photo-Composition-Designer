@@ -21,6 +21,7 @@ from photo_composition_designer.core.output_profile import OutputProfile
 from photo_composition_designer.layouts.loader import LayoutTemplate
 from photo_composition_designer.render.layout_geometry import (
     MapRendererFactory,
+    PreparedCollage,
     prepare_collage,
 )
 from photo_composition_designer.render.slot_renderer import SlotAwareRenderer, SlotPhoto
@@ -67,8 +68,59 @@ def _paste_rounded(
     canvas.paste(image, position, mask)
 
 
+def compose_page(
+    prepared: PreparedCollage,
+    collage: Image.Image | None,
+    profile: OutputProfile,
+) -> Image.Image:
+    """Paste the collage and the prepared sub-images onto a page canvas.
+
+    This is the single composition order shared by the full renderer and the
+    layered preview path, so a cached collage layer composites exactly like a
+    freshly rendered one. ``collage`` is ``None`` when the page has no layout.
+    """
+    box = prepared.box
+    canvas = Image.new("RGB", (box.page_width, box.page_height), prepared.background)
+
+    if collage is not None:
+        canvas.paste(collage, (box.left, box.top))
+
+    if prepared.map_image is not None:
+        spacing = mm_to_px(profile.layout.spacing, profile.size.dpi)
+        radius = 0
+        if profile.layout.use_rounded_corners and spacing > 0:
+            radius = min(
+                spacing,
+                prepared.map_image.width // 2,
+                prepared.map_image.height // 2,
+            )
+        _paste_rounded(
+            canvas,
+            prepared.map_image,
+            (prepared.map_x, prepared.map_top),
+            radius,
+        )
+
+    if prepared.calendar_strip is not None:
+        canvas.paste(prepared.calendar_strip, (0, prepared.calendar_top))
+
+    if prepared.description_image is not None and prepared.description_top is not None:
+        canvas.paste(
+            prepared.description_image,
+            (0, prepared.description_top),
+            prepared.description_image,
+        )
+
+    return canvas
+
+
 class PageComposer:
-    """Compose a complete page image from a :class:`PageRenderInput`."""
+    """Compose a complete page image from a :class:`PageRenderInput`.
+
+    The expensive collage render is exposed separately (:meth:`render_collage`)
+    so a preview layer can cache it independently of the cheap calendar,
+    description and map sub-images that :meth:`prepare` produces.
+    """
 
     def __init__(
         self,
@@ -79,52 +131,46 @@ class PageComposer:
         self._object_detector = object_detector
         self._map_renderer = map_renderer
 
+    def prepare(self, page: PageRenderInput) -> PreparedCollage:
+        """Render the cheap sub-images and compute the collage content box."""
+        return prepare_collage(page, page.output_profile, map_renderer=self._map_renderer)
+
+    def render_collage(
+        self,
+        page: PageRenderInput,
+        prepared: PreparedCollage,
+    ) -> Image.Image | None:
+        """Render only the photo collage, or ``None`` when the page has no layout."""
+        if page.layout is None:
+            return None
+        settings = page.output_profile.to_settings()
+        return SlotAwareRenderer(settings, object_detector=self._object_detector).render(
+            page.layout,
+            dict(page.assigned_photos),
+            page_width=prepared.box.width,
+            page_height=prepared.box.height,
+            background_color=prepared.background,
+        )
+
+    def compose(
+        self,
+        page: PageRenderInput,
+        prepared: PreparedCollage,
+        collage: Image.Image | None,
+    ) -> Image.Image:
+        """Composite the collage and sub-images into the final page image."""
+        return compose_page(prepared, collage, page.output_profile)
+
     def render(self, page: PageRenderInput) -> Image.Image:
         """Render the page and return an RGB image."""
-        profile = page.output_profile
-        settings = profile.to_settings()
-        prepared = prepare_collage(page, profile, map_renderer=self._map_renderer)
-        box = prepared.box
-
-        canvas = Image.new("RGB", (box.page_width, box.page_height), prepared.background)
-
-        if page.layout is not None:
-            collage = SlotAwareRenderer(settings, object_detector=self._object_detector).render(
-                page.layout,
-                dict(page.assigned_photos),
-                page_width=box.width,
-                page_height=box.height,
-                background_color=prepared.background,
-            )
-            canvas.paste(collage, (box.left, box.top))
-
-        if prepared.map_image is not None:
-            spacing = mm_to_px(settings.layout.spacing.value, settings.size.dpi.value)
-            radius = 0
-            if settings.layout.useRoundedCorners.value and spacing > 0:
-                radius = min(
-                    spacing,
-                    prepared.map_image.width // 2,
-                    prepared.map_image.height // 2,
-                )
-            _paste_rounded(
-                canvas,
-                prepared.map_image,
-                (prepared.map_x, prepared.map_top),
-                radius,
-            )
-
-        if prepared.calendar_strip is not None:
-            canvas.paste(prepared.calendar_strip, (0, prepared.calendar_top))
-
-        if prepared.description_image is not None and prepared.description_top is not None:
-            canvas.paste(
-                prepared.description_image,
-                (0, prepared.description_top),
-                prepared.description_image,
-            )
-
-        return canvas
+        prepared = self.prepare(page)
+        collage = self.render_collage(page, prepared)
+        return self.compose(page, prepared, collage)
 
 
-__all__ = ["MapRendererFactory", "PageComposer", "PageRenderInput"]
+__all__ = [
+    "MapRendererFactory",
+    "PageComposer",
+    "PageRenderInput",
+    "compose_page",
+]

@@ -76,23 +76,47 @@ class PreviewAssetFileResponse(FileResponse):
             PREVIEW_ASSET_LEASES.release(self._leased_path)
 
 
-def cleanup_stale_preview_assets(
-    preview_dir: Path,
+def _cleanup_preview_dir(
+    directory: Path,
     *,
     current_keys: set[str],
-    now: float | None = None,
+    now: float,
 ) -> int:
-    """Remove expired, superseded JPEG previews and return the removal count."""
-    pages_dir = Path(preview_dir) / "pages"
-    if not pages_dir.is_dir():
+    """Remove expired, superseded JPEG files in one cache directory."""
+    if not directory.is_dir():
         return 0
-
-    current_time = time.time() if now is None else now
-    cutoff = current_time - PREVIEW_ASSET_MAX_AGE_SECONDS
+    cutoff = now - PREVIEW_ASSET_MAX_AGE_SECONDS
     removed = 0
-    for path in pages_dir.glob("*.jpg"):
+    for path in directory.glob("*.jpg"):
         if path.stem in current_keys:
             continue
         if PREVIEW_ASSET_LEASES.remove_if_expired(path, cutoff=cutoff):
             removed += 1
+    return removed
+
+
+def cleanup_stale_preview_assets(
+    preview_dir: Path,
+    *,
+    current_keys: set[str],
+    current_collage_keys: set[str] | None = None,
+    now: float | None = None,
+) -> int:
+    """Remove expired, superseded JPEG previews and return the removal count.
+
+    Page previews (``pages/``) are always cleaned. The collage layer
+    (``collage/``) is cleaned only when ``current_collage_keys`` is provided, so
+    existing callers keep their behaviour. Both directories retain the current
+    keys and expire superseded files after 30 days.
+    """
+    current_time = time.time() if now is None else now
+    removed = _cleanup_preview_dir(
+        Path(preview_dir) / "pages", current_keys=current_keys, now=current_time
+    )
+    if current_collage_keys is not None:
+        removed += _cleanup_preview_dir(
+            Path(preview_dir) / "collage",
+            current_keys=current_collage_keys,
+            now=current_time,
+        )
     return removed

@@ -800,15 +800,16 @@ def test_preview_is_cached_and_invalidated_by_revision(tmp_path):
         database.close()
 
 
-class _CountingComposer:
-    """Stand-in composer that records how often a page is rendered."""
+class _CountingComposer(PageComposer):
+    """Stand-in composer that records how often the collage is rendered."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.calls = 0
 
-    def render(self, render_input) -> Image.Image:
+    def render_collage(self, page, prepared) -> Image.Image:
         self.calls += 1
-        return Image.new("RGB", (120, 90), "white")
+        return Image.new("RGB", (prepared.box.width, prepared.box.height), "white")
 
 
 def test_cached_preview_does_not_render_again(tmp_path):
@@ -825,6 +826,73 @@ def test_cached_preview_does_not_render_again(tmp_path):
 
         assert first == second
         assert composer.calls == 1, "a cached preview must not decode or render again"
+    finally:
+        database.close()
+
+
+def test_preview_reuses_collage_when_only_anniversaries_change(tmp_path):
+    """A calendar-only change must reuse the cached collage layer.
+
+    The collage is the expensive part of a preview render. Editing the
+    anniversaries file changes only the calendar strip, so the collage cache
+    file must be reused (same path and bytes) while the page preview is
+    re-rendered.
+    """
+    database, project_id, page_id = _setup(tmp_path)
+    try:
+        anniversaries_path = tmp_path / "anniversaries.ini"
+        anniversaries_path.write_text("[Birthdays]\nPaul = 6.1.\n", encoding="utf-8")
+        rendering = ProjectRenderingService(
+            database,
+            preview_dir=tmp_path / "previews",
+            anniversaries_path=anniversaries_path,
+        )
+        first_page = rendering.render_preview(project_id, page_id)
+        collage_path = rendering.collage_cache_path(project_id, page_id, max_width=800)
+        assert collage_path.is_file()
+        collage_bytes = collage_path.read_bytes()
+        collage_mtime = collage_path.stat().st_mtime_ns
+
+        original_stat = anniversaries_path.stat()
+        anniversaries_path.write_text(
+            "[Birthdays]\nPaul = 7.1.\nZoe = 14.3.\n",
+            encoding="utf-8",
+        )
+        os.utime(
+            anniversaries_path,
+            ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns + 1_000_000_000),
+        )
+        second_page = rendering.render_preview(project_id, page_id)
+
+        # The page preview is re-rendered (new cache key) ...
+        assert second_page != first_page
+        assert second_page.is_file()
+        # ... but the collage layer is reused, not re-rendered.
+        assert rendering.collage_cache_path(project_id, page_id, max_width=800) == collage_path
+        assert collage_path.read_bytes() == collage_bytes
+        assert collage_path.stat().st_mtime_ns == collage_mtime
+        collage_dir = tmp_path / "previews" / "collage"
+        assert len(list(collage_dir.glob("*.jpg"))) == 1
+    finally:
+        database.close()
+
+
+def test_preview_invalidates_collage_on_revision_change(tmp_path):
+    """A revision change (here a description edit) must invalidate the collage."""
+    database, project_id, page_id = _setup(tmp_path)
+    try:
+        rendering = ProjectRenderingService(database, preview_dir=tmp_path / "previews")
+        rendering.render_preview(project_id, page_id)
+        first_collage = rendering.collage_cache_path(project_id, page_id, max_width=800)
+        assert first_collage.is_file()
+
+        with database.transaction() as connection:
+            PageRepository(connection).update_description(page_id, "A new description")
+        rendering.render_preview(project_id, page_id)
+
+        second_collage = rendering.collage_cache_path(project_id, page_id, max_width=800)
+        assert second_collage != first_collage
+        assert second_collage.is_file()
     finally:
         database.close()
 

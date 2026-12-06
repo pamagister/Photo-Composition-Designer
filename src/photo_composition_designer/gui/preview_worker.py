@@ -262,6 +262,7 @@ class PreviewWorker:
                 anniversaries_path=self._anniversaries_path,
             )
             current_keys: set[str] = set()
+            current_collage_keys: set[str] = set()
             for project in ProjectRepository(connection).list():
                 profile = profile_from_project(project)
                 for page in PageRepository(connection).list(project.id):
@@ -272,7 +273,16 @@ class PreviewWorker:
                                 page, draft, max_width=width, mode="preview"
                             )
                         )
-            cleanup_stale_preview_assets(self._preview_dir, current_keys=current_keys)
+                        current_collage_keys.add(
+                            rendering.collage_cache_key(
+                                page, draft, max_width=width, mode="preview"
+                            )
+                        )
+            cleanup_stale_preview_assets(
+                self._preview_dir,
+                current_keys=current_keys,
+                current_collage_keys=current_collage_keys,
+            )
         except Exception:
             logger.exception("Could not clean expired page preview assets")
 
