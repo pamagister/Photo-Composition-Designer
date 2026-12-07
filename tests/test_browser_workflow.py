@@ -773,6 +773,41 @@ def test_photo_strip_keeps_scroll_position_across_page_switch(live_server, brows
     )
 
 
+def test_photo_strip_keeps_scroll_position_after_drag_and_drop(live_server, browser_page):
+    page = browser_page
+    photo_ids = live_server["photo_ids"]
+    _open_editor(page, live_server, live_server["page_ids"][0])
+
+    # Show every photo so the strip keeps the same content across the drop.
+    page.locator("#photo-filter").select_option("all")
+    expect(page.locator(".unused-pool .unused-item")).to_have_count(3)
+
+    # Narrow the viewport so the strip overflows horizontally.
+    page.set_viewport_size({"width": 240, "height": 900})
+    pool = page.locator(".unused-pool")
+    page.wait_for_function(
+        "() => { const el = document.querySelector('.unused-pool');"
+        " return el && el.scrollWidth > el.clientWidth; }"
+    )
+    pool.evaluate("el => el.scrollLeft = el.scrollWidth")
+    before = pool.evaluate("el => el.scrollLeft")
+    assert before > 0
+
+    # Drag the right-most (already visible) photo onto the empty first slot.
+    page.locator(f'.unused-item[data-photo-id="{photo_ids[2]}"]').drag_to(_slot(page, "slot_0"))
+    expect(page.locator("#workspace-status")).to_contain_text("Photo assigned.")
+    expect(_slot(page, "slot_0").locator("img")).to_have_attribute(
+        "data-photo-id", str(photo_ids[2])
+    )
+
+    # The strip refresh after the drop keeps the horizontal offset.
+    page.wait_for_function(
+        "(expected) => { const el = document.querySelector('.unused-pool');"
+        " return el && Math.abs(el.scrollLeft - expected) < 2; }",
+        arg=before,
+    )
+
+
 def test_calendar_language_switch_shows_matching_holiday_group(live_server, browser_page):
     page = browser_page
     page.goto(f"{live_server['base_url']}/projects/{live_server['project_id']}/settings")

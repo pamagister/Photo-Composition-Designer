@@ -214,6 +214,26 @@
     }
   });
 
+  /* The project-wide photo strip is re-fetched (pcd:refresh-unused) after every
+   * assignment, including drag-and-drop. Replacing its markup resets the
+   * horizontal scroll, so carry the offset across the swap. */
+  let pendingPoolScroll = null;
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    const target = event.detail ? event.detail.target : null;
+    if (!(target instanceof Element) || target.id !== "unused-area") return;
+    const pool = target.querySelector(".unused-pool");
+    pendingPoolScroll = pool ? pool.scrollLeft : null;
+  });
+
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (!(event.target instanceof Element) || event.target.id !== "unused-area") return;
+    if (pendingPoolScroll === null) return;
+    const pool = event.target.querySelector(".unused-pool");
+    if (pool) pool.scrollLeft = pendingPoolScroll;
+    pendingPoolScroll = null;
+  });
+
   function syncSelection() {
     const toolbar = document.querySelector(".photo-strip-header");
     if (!toolbar) return;
