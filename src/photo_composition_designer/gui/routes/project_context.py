@@ -26,6 +26,7 @@ from photo_composition_designer.project.models import (
     ProjectAggregate,
     SourceRoot,
 )
+from photo_composition_designer.project.photo_sort import normalize_sort_key, sort_photos
 from photo_composition_designer.project.rendering import (
     ProjectRenderingService,
     collage_box_for_page,
@@ -182,13 +183,15 @@ def _project_context(
     *,
     selected_page_id: int | None = None,
     photo_filter: str = "unused",
+    photo_sort: str = "date",
     error: str = "",
     notice: str = "",
     settings: GuiSettings | None = None,
 ) -> dict[str, object]:
     """Build the template context for a project workspace page."""
     connection = database.connect()
-    photos = PhotoRepository(connection).list(aggregate.project.id)
+    selected_sort = normalize_sort_key(photo_sort)
+    photos = sort_photos(PhotoRepository(connection).list(aggregate.project.id), selected_sort)
     assignments = AssignmentRepository(connection).list_by_project(aggregate.project.id)
     pages = aggregate.pages
     selected = (
@@ -292,6 +295,7 @@ def _project_context(
         "unused_photos": unused_photos,
         "available_photos": available_photos,
         "photo_filter": "all" if photo_filter == "all" else "unused",
+        "photo_sort": selected_sort,
         "slots": slots,
         "slot_count": slot_count,
         "current_layout_key": current_layout_key,

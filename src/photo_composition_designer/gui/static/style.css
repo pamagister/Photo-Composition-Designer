@@ -1296,6 +1296,12 @@ summary {
   margin-left: auto;
 }
 
+.photo-strip-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .photo-strip-header label {
   margin: 0;
 }

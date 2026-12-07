@@ -12,12 +12,30 @@
             hx-target=".editor-canvas"
             hx-swap="outerHTML">Assign selected</button>
     <button type="button" class="clear-selection-btn" disabled>Clear selection</button>
+    <div class="photo-strip-sort">
+      <label for="photo-sort">Sort by</label>
+      <select id="photo-sort"
+              name="sort"
+              hx-get="/projects/{{ project.id if project else project_id }}/pages/{{ selected_page.id if selected_page else page_id }}/unused"
+              hx-trigger="change"
+              hx-include="#photo-filter"
+              hx-target="#unused-area"
+              hx-swap="innerHTML">
+        <option value="date" {% if photo_sort != 'name' %}selected{% endif %}>
+          Date
+        </option>
+        <option value="name" {% if photo_sort == 'name' %}selected{% endif %}>
+          File name
+        </option>
+      </select>
+    </div>
     <div class="photo-strip-meta">
       <label for="photo-filter">Show</label>
       <select id="photo-filter"
               name="filter"
               hx-get="/projects/{{ project.id if project else project_id }}/pages/{{ selected_page.id if selected_page else page_id }}/unused"
               hx-trigger="change"
+              hx-include="#photo-sort"
               hx-target="#unused-area"
               hx-swap="innerHTML">
         <option value="unused" {% if photo_filter != 'all' %}selected{% endif %}>

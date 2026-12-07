@@ -247,6 +247,7 @@ def project_detail(
     detector: ObjectDetectorDependency,
     page: Annotated[int | None, Query(description="Selected page id.")] = None,
     photos: Annotated[str, Query(description="Photo inventory filter.")] = "unused",
+    sort: Annotated[str, Query(description="Photo inventory sort order.")] = "date",
     error: str = "",
 ) -> HTMLResponse:
     """Show one project with its pages, source roots and photo inventory."""
@@ -287,6 +288,7 @@ def project_detail(
         aggregate,
         selected_page_id=page,
         photo_filter=photos,
+        photo_sort=sort,
         error=error,
         notice=notice,
         settings=request.app.state.settings,

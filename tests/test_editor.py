@@ -19,6 +19,7 @@ from photo_composition_designer.project.repositories import (
     AssignmentRepository,
     LayoutRepository,
     PageRepository,
+    PhotoRepository,
 )
 from photo_composition_designer.project.services import ProjectService
 
@@ -622,3 +623,75 @@ def test_page_tile_hints_clear_after_edits(editor_client, tmp_path):
     )
     page = editor_client.get(f"/projects/{project_id}?page={page_id}")
     assert 'aria-label="Page description is empty"' not in page.text
+
+
+def _set_capture_dates(project_id: int, captured: dict[str, str]) -> None:
+    """Set controlled capture dates keyed by file name for ordering tests."""
+    database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
+    try:
+        with database.transaction() as connection:
+            repository = PhotoRepository(connection)
+            by_name = {photo.filename: photo for photo in repository.list(project_id)}
+            for filename, value in captured.items():
+                by_name[filename].captured_at = value
+            repository.upsert_many([by_name[name] for name in captured])
+    finally:
+        database.close()
+
+
+def _photo_id_by_name(project_id: int, filename: str) -> int:
+    """Return the stored photo id for a file name in a project."""
+    database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
+    try:
+        with database.connect() as connection:
+            rows = PhotoRepository(connection).list(project_id)
+    finally:
+        database.close()
+    return next(photo.id for photo in rows if photo.filename == filename)
+
+
+def test_unused_pool_defaults_to_date_order(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+    _set_capture_dates(
+        project_id,
+        {"photo_00.jpg": "2027-01-02T12:00:00", "photo_01.jpg": "2027-01-01T12:00:00"},
+    )
+    newest = _photo_id_by_name(project_id, "photo_00.jpg")
+    oldest = _photo_id_by_name(project_id, "photo_01.jpg")
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused")
+
+    assert response.status_code == 200
+    assert 'id="photo-sort"' in response.text
+    assert "Sort by" in response.text
+    assert response.text.index(f'data-photo-id="{oldest}"') < response.text.index(
+        f'data-photo-id="{newest}"'
+    )
+
+
+def test_unused_pool_sorts_by_name_when_requested(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+    _set_capture_dates(
+        project_id,
+        {"photo_00.jpg": "2027-01-02T12:00:00", "photo_01.jpg": "2027-01-01T12:00:00"},
+    )
+    first = _photo_id_by_name(project_id, "photo_00.jpg")
+    second = _photo_id_by_name(project_id, "photo_01.jpg")
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused?sort=name")
+
+    assert response.status_code == 200
+    assert response.text.index(f'data-photo-id="{first}"') < response.text.index(
+        f'data-photo-id="{second}"'
+    )
+    assert '<option value="name" selected' in response.text
+
+
+def test_project_page_renders_sort_dropdown(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+
+    response = editor_client.get(f"/projects/{project_id}?page={page_id}")
+
+    assert response.status_code == 200
+    assert 'id="photo-sort"' in response.text
+    assert '<option value="date" selected' in response.text

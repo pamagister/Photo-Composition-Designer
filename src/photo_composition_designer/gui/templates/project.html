@@ -59,7 +59,7 @@
        {% if selected_page %}
        hx-get="/projects/{{ project.id }}/pages/{{ selected_page.id }}/unused"
        hx-trigger="pcd:refresh-unused from:body"
-       hx-include="#photo-filter"
+       hx-include="#photo-filter, #photo-sort"
        hx-swap="innerHTML"
        {% endif %}>
     {% include "partials/unused_pool.html" %}

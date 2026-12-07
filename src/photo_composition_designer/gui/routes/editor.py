@@ -14,6 +14,7 @@ from photo_composition_designer.gui.dependencies import ObjectDetectorDependency
 from photo_composition_designer.gui.routes.project_context import _canvas_response
 from photo_composition_designer.gui.templating import TEMPLATES
 from photo_composition_designer.project.editing import PageEditingService
+from photo_composition_designer.project.photo_sort import normalize_sort_key, sort_photos
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
     PageRepository,
@@ -548,14 +549,16 @@ def unused_pool_fragment(
     project_id: int,
     page_id: int,
     filter: str = "unused",
+    sort: str = "date",
 ) -> HTMLResponse:
-    """Return the filterable project photo strip."""
+    """Return the filterable, sortable project photo strip."""
     database = _open_database(request)
     connection = database.connect()
     page = PageRepository(connection).get(page_id)
     if page is None or page.project_id != project_id:
         raise HTTPException(404, "page not found")
-    photos = PhotoRepository(connection).list(project_id)
+    selected_sort = normalize_sort_key(sort)
+    photos = sort_photos(PhotoRepository(connection).list(project_id), selected_sort)
     usage_counts = Counter(
         assignment.photo_id
         for assignment in AssignmentRepository(connection).list_by_project(project_id)
@@ -572,5 +575,6 @@ def unused_pool_fragment(
         "photos": photos,
         "usage_counts": usage_counts,
         "photo_filter": selected_filter,
+        "photo_sort": selected_sort,
     }
     return TEMPLATES.TemplateResponse(request, "partials/unused_pool.html", context)
