@@ -4,6 +4,40 @@ Changelog
 
 (unreleased)
 ------------
+- Feat(gui): sort Photos strip by date with a sort dropdown Refs #134.
+  [Paul Magister]
+
+  Order the bottom Photos strip by capture date by default, falling back
+  per photo to a file-name timestamp and then the file mtime. Add a
+  "Sort by" dropdown (Date default / File name) left of the inventory
+  counter; sort and filter compose and both survive re-renders.
+- Fix(editor): keep photo strip scroll after drag and drop Refs #132.
+  [Paul Magister]
+
+  The project-wide strip is re-fetched (pcd:refresh-unused) after a drop,
+  which reset its horizontal scroll. Carry the .unused-pool offset across
+  the htmx swap so it stays in place.
+- Feat(editor): delete key removes slot photo and preserve strip scroll
+  Refs #132, #133. [Paul Magister]
+
+  - Pressing Delete on a selected occupied slot removes its photo via the
+    existing /remove endpoint, mirroring the remove button.
+  - The project-wide photo strip keeps its horizontal scroll offset when
+    switching calendar pages in the sidebar.
+- Fix(gui): drop leftover OOB thumb wrapper gray block Refs #131. [Paul
+  Magister]
+
+  #130 wrapped the out-of-band thumbnail <img> in a .page-thumb-frame span
+  inside editor_canvas.html. On drop, htmx removes only the element carrying
+  hx-swap-oob (the img), leaving the empty wrapper span behind in the swapped
+  canvas. The span renders as a large gray block above the editor until a
+  reload. Emit the bare OOB img again; the sidebar wrapper in project.html is
+  preserved. Add a browser regression test (Chromium + Firefox).
+
+
+2.1.1 (2026-12-06)
+------------------
+- Docs: Update HISTORY.md for release 2.1.1. [Paul Magister]
 - Feat(gui): optional per-edge preview trim for print provider Refs
   #130. [Paul Magister]
 
