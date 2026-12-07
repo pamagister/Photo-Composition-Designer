@@ -12,11 +12,13 @@
   document.addEventListener("click", function (event) {
     if (!event.target.closest(".page-thumb")) return;
     const sidebar = document.querySelector(".editor-sidebar");
+    const pool = document.querySelector(".unused-pool");
     sessionStorage.setItem(
       scrollKey,
       JSON.stringify({
         pageY: window.scrollY,
         sidebarY: sidebar ? sidebar.scrollTop : 0,
+        poolX: pool ? pool.scrollLeft : 0,
       })
     );
   });
@@ -29,6 +31,10 @@
     window.scrollTo(0, position.pageY);
     const sidebar = document.querySelector(".editor-sidebar");
     if (sidebar) sidebar.scrollTop = position.sidebarY;
+    /* The photo strip is project-wide, so keep its horizontal offset when
+     * switching calendar pages instead of snapping back to the start. */
+    const pool = document.querySelector(".unused-pool");
+    if (pool) pool.scrollLeft = position.poolX || 0;
   });
 
   /* Page thumbnails: ArrowUp/ArrowDown move to the previous/next page. The
@@ -446,6 +452,25 @@
     if (field) return;
     if (!selectedSlotId) return;
     nudgeCrop(event);
+  });
+
+  /* Delete key: with an occupied slot selected, remove its photo and return it
+   * to the unused pool. Mirrors the slot remove button by reusing the same
+   * endpoint and canvas swap. Empty slots and form fields are ignored. */
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Delete" || !selectedSlotId) return;
+    if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+    const slot = document.querySelector(`.slot[data-slot-id="${selectedSlotId}"]`);
+    if (!slot || !slot.classList.contains("occupied")) return;
+    const canvas = document.querySelector(".editor-canvas");
+    if (!canvas) return;
+    event.preventDefault();
+    const base = `/projects/${canvas.dataset.projectId}/pages/${canvas.dataset.pageId}`;
+    window.htmx.ajax("POST", `${base}/remove`, {
+      values: { slot_id: selectedSlotId },
+      target: canvas,
+      swap: "outerHTML",
+    });
   });
 
   /* Refresh the preview image when a live crop is persisted. The crop/live

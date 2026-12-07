@@ -707,6 +707,72 @@ def test_pages_sidebar_arrow_keys_navigate(live_server, browser_page):
     expect(page).to_have_url(f"{base}?page={page_ids[0]}")
 
 
+def test_delete_key_removes_selected_slot_photo(live_server, browser_page):
+    page = browser_page
+    photo_ids = live_server["photo_ids"]
+    _open_editor(page, live_server, live_server["page_ids"][0])
+
+    slot = _slot(page, "slot_0")
+    slot.locator("select[name=photo_id]").select_option(str(photo_ids[0]))
+    slot.get_by_role("button", name="Assign").click()
+    expect(page.locator("#workspace-status")).to_contain_text("Photo assigned.")
+    expect(_slot(page, "slot_0").locator("img")).to_have_attribute(
+        "data-photo-id", str(photo_ids[0])
+    )
+
+    # Selecting the occupied slot and pressing Delete empties it.
+    _slot(page, "slot_0").click()
+    expect(_slot(page, "slot_0")).to_have_class("slot occupied selected")
+    page.keyboard.press("Delete")
+    expect(page.locator("#workspace-status")).to_contain_text("Photo removed.")
+    expect(_slot(page, "slot_0")).to_have_class("slot empty selected")
+    expect(page.locator(".unused-pool").get_by_text("photo_00.jpg")).to_be_visible()
+
+
+def test_delete_key_ignores_empty_slot_and_form_fields(live_server, browser_page):
+    page = browser_page
+    _open_editor(page, live_server, live_server["page_ids"][0])
+
+    # An empty selected slot must not trigger a request or a status change.
+    empty_slot = _slot(page, "slot_0")
+    empty_slot.focus()
+    page.keyboard.press("Enter")
+    expect(_slot(page, "slot_0")).to_have_class("slot empty selected")
+    page.keyboard.press("Delete")
+    expect(page.locator("#workspace-status")).not_to_contain_text("Photo removed.")
+
+    # Delete while typing in a form field must be left to the field.
+    _slot(page, "slot_0").locator("select[name=photo_id]").focus()
+    page.keyboard.press("Delete")
+    expect(page.locator("#workspace-status")).not_to_contain_text("Photo removed.")
+
+
+def test_photo_strip_keeps_scroll_position_across_page_switch(live_server, browser_page):
+    page = browser_page
+    page_ids = live_server["page_ids"]
+    _open_editor(page, live_server, page_ids[0])
+
+    # Narrow the viewport so the project-wide strip overflows horizontally.
+    page.set_viewport_size({"width": 240, "height": 900})
+    pool = page.locator(".unused-pool")
+    page.wait_for_function(
+        "() => { const el = document.querySelector('.unused-pool');"
+        " return el && el.scrollWidth > el.clientWidth; }"
+    )
+    pool.evaluate("el => el.scrollLeft = el.scrollWidth")
+    before = pool.evaluate("el => el.scrollLeft")
+    assert before > 0
+
+    # Switching calendar pages keeps the strip at the same horizontal offset.
+    page.locator(f'a.page-thumb[href$="page={page_ids[1]}"]').click()
+    expect(page.locator(".editor-canvas")).to_be_visible()
+    page.wait_for_function(
+        "(expected) => { const el = document.querySelector('.unused-pool');"
+        " return el && Math.abs(el.scrollLeft - expected) < 2; }",
+        arg=before,
+    )
+
+
 def test_calendar_language_switch_shows_matching_holiday_group(live_server, browser_page):
     page = browser_page
     page.goto(f"{live_server['base_url']}/projects/{live_server['project_id']}/settings")
