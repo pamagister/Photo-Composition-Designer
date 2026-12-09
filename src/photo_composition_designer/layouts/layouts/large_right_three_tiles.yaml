@@ -1,0 +1,28 @@
+key: large_right_three_tiles
+version: 1
+name: "Large photo with three tiles on the right"
+slots:
+  - key: main
+    x: 0.0
+    y: 0.0
+    width: 0.8
+    height: 1.0
+    crop_mode: cover
+  - key: tile_1
+    x: 0.8
+    y: 0.0
+    width: 0.2
+    height: 0.333333
+    crop_mode: cover
+  - key: tile_2
+    x: 0.8
+    y: 0.333333
+    width: 0.2
+    height: 0.333334
+    crop_mode: cover
+  - key: tile_3
+    x: 0.8
+    y: 0.666667
+    width: 0.2
+    height: 0.333333
+    crop_mode: cover

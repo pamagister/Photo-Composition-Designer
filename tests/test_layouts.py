@@ -30,8 +30,10 @@ def test_catalogue_loads_curated_layouts() -> None:
         "four_staggered_y",
         "five_two_three",
         "five_split_center",
-        "large_left_tiles",
-        "large_right_tiles",
+        "large_left_four_tiles",
+        "large_right_four_tiles",
+        "large_left_three_tiles",
+        "large_right_three_tiles",
         "tiles_3_rows_4col",
         "tiles_3_rows_5col",
         "tiles_3_rows_mixed",
@@ -49,8 +51,10 @@ def test_catalogue_loads_curated_layouts() -> None:
     assert len(catalogue["four_staggered_y"].slots) == 4
     assert len(catalogue["five_two_three"].slots) == 5
     assert len(catalogue["five_split_center"].slots) == 5
-    assert len(catalogue["large_left_tiles"].slots) == 5
-    assert len(catalogue["large_right_tiles"].slots) == 5
+    assert len(catalogue["large_left_four_tiles"].slots) == 5
+    assert len(catalogue["large_right_four_tiles"].slots) == 5
+    assert len(catalogue["large_left_three_tiles"].slots) == 4
+    assert len(catalogue["large_right_three_tiles"].slots) == 4
     assert len(catalogue["tiles_3_rows_4col"].slots) == 12
     assert len(catalogue["tiles_3_rows_5col"].slots) == 15
     assert len(catalogue["tiles_3_rows_mixed"].slots) == 12
@@ -189,14 +193,14 @@ def test_large_photo_tile_layouts_place_slots(tmp_path: Path) -> None:
 
     # Pixel coordinates of each slot centre on a 200x120 page.
     cases = {
-        "large_left_tiles": {
+        "large_left_four_tiles": {
             "main": (115, 60),
             "tile_1": (15, 15),
             "tile_2": (15, 45),
             "tile_3": (15, 75),
             "tile_4": (15, 105),
         },
-        "large_right_tiles": {
+        "large_right_four_tiles": {
             "main": (85, 60),
             "tile_1": (185, 15),
             "tile_2": (185, 45),
@@ -223,3 +227,35 @@ def test_large_photo_tile_layouts_place_slots(tmp_path: Path) -> None:
 
         for slot_key, (x, y) in points.items():
             assert page.getpixel((x, y)) == colors[slot_key], (key, slot_key)
+
+
+def test_large_photo_three_tile_layouts_have_square_tiles() -> None:
+    """Three tiles stack on one side and stay square like the four-tile variants.
+
+    Going from four tiles (height 1/4, width 0.15) to three tiles (height 1/3)
+    grows each tile height by 4/3, so the column width grows by the same
+    factor (0.15 -> 0.20) to keep the tiles square.
+    """
+    catalogue = load_catalogue()
+    cases = {
+        "large_left_three_tiles": (0.0, 0.2),
+        "large_right_three_tiles": (0.8, 0.0),
+    }
+
+    for key, (tile_x, main_x) in cases.items():
+        layout = catalogue[key]
+        slots = {slot.key: slot for slot in layout.slots}
+        assert set(slots) == {"main", "tile_1", "tile_2", "tile_3"}
+
+        main = slots["main"]
+        assert (main.x, main.y, main.width, main.height) == (main_x, 0.0, 0.8, 1.0)
+
+        for index, tile_key in enumerate(("tile_1", "tile_2", "tile_3")):
+            tile = slots[tile_key]
+            assert tile.x == tile_x
+            assert tile.y == pytest.approx(index / 3, abs=1e-6)
+            assert tile.width == 0.2
+            assert tile.height == pytest.approx(1 / 3, abs=1e-6)
+            # Square on the 200x120 page used by the four-tile layouts:
+            # 0.2 * 200 == (1/3) * 120.
+            assert tile.width * 200 == pytest.approx(tile.height * 120, abs=0.01)
