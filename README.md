@@ -88,8 +88,18 @@ On Linux, download the archive instead:
 
 - [⬇️ Download for Linux](https://github.com/pamagister/Photo-Composition-Designer/releases/latest/download/photo-composition-designer-linux.zip)
 
-Unzip the archive and run `./photo-composition-designer` from a terminal. For
-source installs and more options, see
+Unzip the archive and run `./photo-composition-designer` from a terminal.
+
+On macOS (Apple Silicon), download the archive instead:
+
+- [⬇️ Download for macOS](https://github.com/pamagister/Photo-Composition-Designer/releases/latest/download/photo-composition-designer-macos.zip)
+
+Unzip it and either open `PhotoCompositionDesigner.app` or run
+`./photo-composition-designer` from a terminal. The macOS build is not
+notarized, so Gatekeeper may block the first start: right-click the app (or
+the executable) and choose **Open** once, or run
+`xattr -dr com.apple.quarantine PhotoCompositionDesigner.app`. Intel Macs can
+use the PyPI install above. For source installs and more options, see
 [Installation](docs/getting-started/install.md).
 
 ## 🚀 Start the app

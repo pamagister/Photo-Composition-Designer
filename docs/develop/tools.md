@@ -48,23 +48,38 @@ Release artifacts are built from the current source tree:
 ```bash
 make build-linux   # dist/photo-composition-designer + release/
 make build-win     # dist/photo-composition-designer.exe + release/ (Windows)
+make build-macos   # dist/photo-composition-designer + PhotoCompositionDesigner.app + release/ (macOS)
 make installer-win # dist/photo-composition-designer-setup.exe (requires iscc)
 make check-release # verify the release/ contents
 ```
 
-`build-linux` and `build-win` both run `make check-release`, which requires the
-executable (with or without `.exe`), the three INI files, `README.md` and the
-`res/`, `docs/` and `images/` directories. The PyInstaller data separator is
-selected from `OS`: `;` on Windows and `:` elsewhere.
+`build-linux`, `build-win` and `build-macos` all run `make check-release`,
+which requires the executable (with or without `.exe`), the three INI files,
+`README.md` and the `res/`, `docs/` and `images/` directories. The PyInstaller
+data separator is selected from `OS`: `;` on Windows and `:` elsewhere.
+`build-macos` additionally produces the windowed `PhotoCompositionDesigner.app`
+bundle next to the CLI executable; PyInstaller can only build for the platform
+it runs on, so the macOS build must run on macOS.
 
 `installer-win` builds the per-user Inno Setup installer from
 `installer/windows-installer.iss` into `dist/`. Install Inno Setup and put
 `iscc` on `PATH` before running it.
 
-The `release.yml` workflow runs Linux and Windows quality checks, builds both
-archives and, on `windows-latest`, prepares Inno Setup through Chocolatey
-before building the installer. It uploads the Windows ZIP and
-`photo-composition-designer-setup.exe` to the GitHub release.
+The `release.yml` workflow runs Linux and Windows quality checks, builds all
+three archives and, on `windows-latest`, prepares Inno Setup through Chocolatey
+before building the installer. It uploads the Windows ZIP,
+`photo-composition-designer-setup.exe`, the Linux ZIP and
+`photo-composition-designer-macos.zip` to the GitHub release.
+
+On a release tag (normally created by `make release`) the workflow also
+creates the GitHub release and publishes to PyPI. The macOS job runs on
+`macos-latest` (Apple Silicon), so the ZIP targets arm64 only; Intel Macs use
+the PyPI install. The app bundle is unsigned and not notarized.
+
+To build without publishing anything, dispatch the Release workflow manually
+from the Actions tab (`workflow_dispatch`): the release and PyPI jobs are
+skipped (they require a tag), the platform builds run after the quality gate,
+and each ZIP is kept as a workflow artifact on the run page.
 
 To verify a downloaded installer locally with Wine:
 

@@ -167,7 +167,7 @@ installer-win:   ## Build the Windows installer with Inno Setup.
 # ==========================
 
 .PHONY: build-macos
-build-macos:
+build-macos: clean
 	echo "Building macOS CLI/GUI executable"
 	uv run pyinstaller --onefile src/main.py \
 		--name $(NAME) \
@@ -175,12 +175,13 @@ build-macos:
 
 	echo "Building macOS .app bundle (GUI)"
 	uv run pyinstaller --windowed src/main.py \
-		--name "TemplateApp" \
+		--name "PhotoCompositionDesigner" \
 		$(COMMON_PYI_OPTS)
 
 	$(MAKE) prepare-release
 	cp $(DIST_DIR)/$(NAME) $(RELEASE_DIR)/
-	cp -R $(DIST_DIR)/TemplateApp.app $(RELEASE_DIR)/
+	cp -R $(DIST_DIR)/PhotoCompositionDesigner.app $(RELEASE_DIR)/
+	$(MAKE) check-release
 
 
 
@@ -270,12 +271,16 @@ release:          ## Create a new tag for release.
 	echo "GitHub Actions will detect the new tag and trigger the release workflows."
 	echo "Add modified files to commit and push them to main"
 
-.PHONY: docs
-docs:             ## Build and sync the documentation.
+.PHONY: syncdocs
+syncdocs:         ## Sync generated documentation (config reference, README, third-party notices).
 	@echo "sync documentation ..."
 	@uv run ./scripts/generate_config_docs.py
 	@uv run ./scripts/update_readme.py
 	@uv run ./scripts/generate_third_party_notices.py
+
+.PHONY: docs
+docs:             ## Build and sync the documentation.
+	$(MAKE) syncdocs
 	@uv run ./.github/update_funding.py
 	@echo "building documentation ..."
 	@uv run mkdocs build

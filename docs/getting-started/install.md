@@ -61,11 +61,19 @@ uninstaller.
 
 - [Download the Windows ZIP](https://github.com/pamagister/Photo-Composition-Designer/releases/latest/download/photo-composition-designer-win.zip)
 - [Download the Linux ZIP](https://github.com/pamagister/Photo-Composition-Designer/releases/latest/download/photo-composition-designer-linux.zip)
+- [Download the macOS ZIP](https://github.com/pamagister/Photo-Composition-Designer/releases/latest/download/photo-composition-designer-macos.zip)
 
 Unzip the archive and start the app from the extracted folder. On Windows, run
 `photo-composition-designer.exe gui --open-browser` from a terminal to open the
 browser automatically; double-clicking the executable starts the editor without
 opening a browser. On Linux, run `./photo-composition-designer` from a terminal.
+
+On macOS (Apple Silicon), open `PhotoCompositionDesigner.app` or run
+`./photo-composition-designer` from a terminal. The build is not notarized, so
+Gatekeeper may block the first start: right-click the app (or the executable)
+and choose **Open** once, or run
+`xattr -dr com.apple.quarantine PhotoCompositionDesigner.app`. On Intel Macs,
+use the PyPI install instead.
 
 ## Run from source
 
