@@ -4,6 +4,20 @@ Changelog
 
 (unreleased)
 ------------
+- Ci(release): build macOS artifact on tags and manual dispatch Refs
+  #137. [Paul Magister]
+- Feat(gui): show selected photo metadata in preview line Refs #136.
+  [Paul Magister]
+
+  Selecting an occupied slot now replaces the drag/keyboard hint below the preview with a one-line summary of the assigned photo: filename, capture date/time, pixel dimensions, file size, format and GPS coordinates when known. Unknown fields are omitted, long lines truncate with an ellipsis and keep the full text in the title attribute. Deselecting or selecting an empty slot restores the hint, and the line stays in sync after htmx canvas swaps.
+- Modify gitignore. [Paul Magister]
+- Feat(layouts): add three-tile large-photo layouts, rename four-tile
+  ones Refs #135. [Paul Magister]
+
+
+2.1.2 (2026-12-07)
+------------------
+- Docs: Update HISTORY.md for release 2.1.2. [Paul Magister]
 - Feat(gui): sort Photos strip by date with a sort dropdown Refs #134.
   [Paul Magister]
 
