@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -345,16 +346,35 @@ def test_doctor_reports_undecodable_photo_file(workspace: GuiSettings, tmp_path:
     assert doctor_command.run(workspace) == 0
 
 
-def test_doctor_reports_unreadable_active_source(workspace: GuiSettings, tmp_path: Path):
-    if os.getuid() == 0:
-        pytest.skip("os.access(R_OK) bypasses permissions for root")
+def test_doctor_reports_unreadable_active_source(
+    workspace: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     _, source = _seed_project(workspace, tmp_path)
-    source.chmod(0o000)
+    # chmod(0) does not make a directory unreadable on Windows (access is
+    # governed by ACLs, and os.getuid does not exist there), so simulate the
+    # unreadable root at the os.access boundary doctor checks. On POSIX keep
+    # the real permission-bit behaviour, except for root, which bypasses it.
+    chmodded = False
+    if sys.platform == "win32":
+        real_access = os.access
+
+        def fake_access(path, mode, *args, **kwargs):
+            if Path(path) == source and mode == os.R_OK:
+                return False
+            return real_access(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(os, "access", fake_access)
+    else:
+        if hasattr(os, "getuid") and os.getuid() == 0:
+            pytest.skip("os.access(R_OK) bypasses permissions for root")
+        source.chmod(0o000)
+        chmodded = True
     try:
         report = doctor_command.collect(workspace)
         exit_code = doctor_command.run(workspace)
     finally:
-        source.chmod(0o700)
+        if chmodded:
+            source.chmod(0o700)
 
     assert exit_code == 1
     unreadable = [issue for issue in report.errors if "is not readable" in issue.message]
