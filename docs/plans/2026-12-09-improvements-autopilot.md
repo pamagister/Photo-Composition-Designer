@@ -26,7 +26,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 - Preserve existing HTMX/fragment contracts and error responses (400 + inline
   error) unless a phase explicitly extends them.
 - Non-goals: cloud sync, new image formats, layout changes, release packaging.
-- Every phase: relevant tests green locally before push; CI green after push.
+- Every phase: relevant tests green locally. **Push only once at the very end after all phases** (user instruction 2026-12-09, overrides per-phase push batching); one CI gate after that final push.
 
 ## 4. Architecture and decisions
 
@@ -59,7 +59,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 ## 5. Phases
 
-### Phase 1: Background export job — perf/usability `[ ]`
+### Phase 1: Background export job — perf/usability `[x]`
 
 **Objective:** Large exports no longer block/time out the HTTP request.
 
@@ -73,27 +73,27 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 - A failed background render surfaces its message via progress + result fragment.
 - `uv run pytest tests/test_export_ui.py -q` and `make test` green.
 
-**Phase gate:** push; CI (`main.yml`) green before Phase 2.
+**Phase gate:** CI (`main.yml`) green. Done: commit `d14658c`, CI run 48405572779 success (pushed before the push-at-end instruction).
 
-### Phase 2: Parallel preview workers — performance `[ ]`
+### Phase 2: Parallel preview workers — performance `[x]`
 
 **Objective:** Visible-page previews no longer wait behind slow background renders.
 
-- [ ] P2-W01: Multi-thread draining of the shared priority queue; sentinel-per-thread shutdown; detector calls serialized.
-- [ ] P2-W02: Tests: N jobs all complete on >1 worker; same-key coalescing and warm-up de-dup preserved; `stop()` leaves no live worker threads; error recording unchanged.
+- [x] P2-W01: Multi-thread draining of the shared priority queue; sentinel-per-thread shutdown; detector calls serialized.
+- [x] P2-W02: Tests: N jobs all complete on >1 worker; same-key coalescing and warm-up de-dup preserved; `stop()` leaves no live worker threads; error recording unchanged.
 
 **Acceptance criteria**
 
 - Single-worker behaviour (ordering by priority/seq, coalescing) preserved per-key.
 - No new settings surface; worker count is a constructor parameter with a conservative default.
 
-**Phase gate:** push; CI green before Phase 3.
+**Phase gate:** local checks green; push deferred to end. Done locally: preview-worker pool + detector lock, 592 fast passed locally (CI deferred to final push).
 
 ### Phase 3: Persistent object-detection cache — performance/architecture `[ ]`
 
 **Objective:** Cold previews after a restart reuse previous detection boxes.
 
-- [ ] P3-W01: Disk cache keyed by path + mtime_ns + size behind the existing detector seam; miss/corrupt ⇒ live detection.
+- [-] P3-W01: Disk cache keyed by path + mtime_ns + size behind the existing detector seam; miss/corrupt ⇒ live detection.
 - [ ] P3-W02: Tests: detect called once across two renders, again after file change; corrupt cache entry ignored.
 
 **Acceptance criteria**
@@ -101,7 +101,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 - No DB schema migration; cache lives under the existing cache dir and is safe to delete.
 - Detection results identical for cache hit vs. miss (same boxes).
 
-**Phase gate:** push; CI green before Phase 4.
+**Phase gate:** local checks green; push deferred to end.
 
 ### Phase 4: Retry failed previews — usability `[ ]`
 
@@ -111,7 +111,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 - [ ] P4-W02: Editor UI: retry affordance shown on preview `error` status, wired via existing delegation.
 - [ ] P4-W03: Tests: error path → retry → fresh job/cleared error via TestClient.
 
-**Phase gate:** push; CI green before Phase 5.
+**Phase gate:** local checks green; push deferred to end.
 
 ### Phase 5: Doctor decode checks — robustness/feature `[ ]`
 
@@ -120,7 +120,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 - [ ] P5-W01: Bounded per-project decode/readability reporting in `doctor.py` (≤3 examples, existing levels).
 - [ ] P5-W02: Tests: corrupt image and unreadable root fixtures; exit-code semantics unchanged.
 
-**Phase gate:** push; CI green; close phase issues #138–#142 (created by this run).
+**Phase gate:** single final push of all phase commits; CI green; then close phase issues #138–#142 (created by this run).
 
 ## 6. Dependencies, risks, open questions
 
@@ -137,12 +137,12 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 - **Mode:** autopilot
 - **Plan:** `docs/plans/2026-12-09-improvements-autopilot.md`
-- **Issues:** P1 #138, P2 #139, P3 #140, P4 #141, P5 #142 (all created 2026-12-09)
-- **Completed:** analysis + plan + phase issues
-- **Active:** P1-W01 `[-]` — export job thread + duplicate guard in `gui/routes/export.py` (lines 250-349) and `io/export.py` (`ExportProgressTracker` lines 76-110)
-- **Next:** P1-W02 (`gui/static/export.js`), then P2
-- **Relevant files:** `src/photo_composition_designer/gui/routes/export.py`, `gui/static/export.js`, `io/export.py`, `gui/preview_worker.py` (lines 85-262), `render/slot_renderer.py` (~131), `render/object_detector.py` (`detect` line 136), `cli/commands/doctor.py` (lines 86-150), `tests/test_export_ui.py`
-- **Decisions:** background job on `app.state` per project; validation stays synchronous; detector serialized in P2; disk cache without schema change in P3
+- **Issues:** P1 #138, P2 #139, P3 #140, P4 #141, P5 #142
+- **Completed:** P1 `d14658c` (pushed, CI success 48405572779); P2 local commit (not pushed — push only at end per user)
+- **Active:** P3-W01 `[-]` — persistent detection cache; FIRST verify existing ObjectDetector disk cache (render/object_detector.py: cache_dir + _memory_cache, fingerprint of rendered image) — likely gap is slot-geometry variance, cache keyed on pixels not photo identity (path+mtime+size)
+- **Next:** P4 retry, P5 doctor, then single final push + CI + close #138-#142
+- **Relevant files:** `render/slot_renderer.py` (~131 detect call), `render/object_detector.py` (detect ~141, cache_dir), `gui/preview_worker.py` (`_warm_photo`), `gui/routes/project_preview.py` (125-178), `cli/commands/doctor.py` (86-150)
+- **Decisions:** push only at end; detector serialized (not thread-safe: mutates memory+disk caches); P3 seam = photo-identity cache in slot path if verification confirms geometry-variance gap, else document/close-at-existing-cache with tests
 - **Blockers:** none
-- **Last verified:** 2026-12-09, plan created on clean `main` @ `47dce65`; baseline tests not yet run
-- **Context status:** clean — fresh subagent per phase from here on
+- **Last verified:** P2: tests/test_preview_worker.py 19 passed; fast suite 592 passed (subagent + main re-run of targeted file)
+- **Context status:** clean — fresh subagent per phase

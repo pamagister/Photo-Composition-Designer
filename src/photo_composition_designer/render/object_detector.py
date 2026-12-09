@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 from dataclasses import dataclass
 from logging import Logger
 from pathlib import Path
@@ -124,6 +125,12 @@ class ObjectDetector:
         # In-memory per-process cache for speed
         self._memory_cache: dict[str, list[Detection]] = {}
 
+        # Serialize detection calls: thread-safety of the ONNX backend is
+        # unproven and detect() mutates the shared in-memory and filesystem
+        # caches. Cropping and composition around each detect call stay
+        # parallel; only detection is serialized.
+        self._detect_lock = threading.Lock()
+
         # Persistent cache directory
         if cache_dir is None:
             base = Path(tempfile.gettempdir()) / "photo_composition_detector_cache"
@@ -134,6 +141,17 @@ class ObjectDetector:
         self.cache_dir: Path = base
 
     def detect(self, image: Image.Image) -> list[Detection]:
+        """Run object detection for ``image`` and return the matching detections.
+
+        Calls on one instance are serialized with :attr:`_detect_lock`:
+        thread-safety of the YOLO backend is unproven and ``detect`` mutates
+        the shared in-memory and filesystem caches. Cropping and composition
+        around each detect call stay parallel; only detection is serialized.
+        """
+        with self._detect_lock:
+            return self._detect_unlocked(image)
+
+    def _detect_unlocked(self, image: Image.Image) -> list[Detection]:
         # Compute a fast, stable fingerprint for the image and include the
         # current confidence threshold so that changes to the threshold
         # result in different cache entries.

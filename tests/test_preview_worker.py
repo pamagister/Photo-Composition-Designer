@@ -1,14 +1,15 @@
-"""Tests for the in-process preview worker (plan Phase 3, P3-W02).
+"""Tests for the in-process preview worker (plan Phase 2, P2-W01/P2-W02).
 
 The worker coalesces duplicate jobs and prioritises visible-page previews
-(priority 0) over background page refresh (priority 1). These tests use
-the synchronous worker for determinism and verify the coalescing and
-priority contracts through the public API.
+(priority 0) over background page refresh (priority 1) and detection warm-up
+(priority 2). The synchronous worker is used for deterministic contracts;
+the async worker is used for multi-thread coordination and lifecycle tests.
 """
 
 from __future__ import annotations
 
 import os
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -315,5 +316,194 @@ def test_async_worker_warmup_is_lowest_priority_and_coalesces(tmp_path):
         priority, _, job = worker._queue.get_nowait()
         assert priority == 2
         assert isinstance(job, WarmupJob)
+    finally:
+        database.close()
+
+
+def test_multi_worker_runs_jobs_on_all_workers(tmp_path, monkeypatch):
+    """N jobs all complete on a pool of workers, rendering on more than one thread.
+
+    The render hook records the thread name of each render and holds the
+    first render of each worker until all workers have rendered once, so the
+    assertion is coordinated via events rather than sleeps.
+    """
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        preview_dir = tmp_path / "previews"
+        worker_count = 3
+        worker = PreviewWorker(database, preview_dir=preview_dir, worker_count=worker_count)
+        worker.start()
+
+        render_threads: list[str] = []
+        render_lock = threading.Lock()
+        team_assembled = threading.Event()
+        workers_seen: set[str] = set()
+        original = ProjectRenderingService.render_preview
+
+        def recording_render(self, project_id, page_id, *, max_width=200, mode="preview"):
+            name = threading.current_thread().name
+            with render_lock:
+                render_threads.append(name)
+                workers_seen.add(name)
+                if len(workers_seen) == worker_count:
+                    team_assembled.set()
+            # Let the first render of each worker rendezvous so every worker
+            # provably takes a job before anyone renders a second one.
+            assert team_assembled.wait(timeout=5.0), "worker pool did not assemble"
+            return original(self, project_id, page_id, max_width=max_width, mode=mode)
+
+        monkeypatch.setattr(ProjectRenderingService, "render_preview", recording_render)
+
+        widths = [200, 400, 600, 800, 1000, 1200]
+        for width in widths:
+            worker.submit(project_id, page_id, max_width=width, priority=1)
+        worker._queue.join()
+
+        assert len(render_threads) == len(widths)
+        assert set(render_threads) == {f"preview-worker-{i}" for i in range(worker_count)}
+        assert len(list((preview_dir / "pages").glob("*.jpg"))) == len(widths)
+        assert worker.pending_count() == 0
+        worker.stop()
+        assert all(not thread.is_alive() for thread in worker._threads)
+    finally:
+        database.close()
+
+
+def test_duplicate_key_coalesces_while_render_is_blocked(tmp_path, monkeypatch):
+    """Same-key submission during a blocked render coalesces to one render."""
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        worker = PreviewWorker(database, preview_dir=tmp_path / "previews", worker_count=2)
+        worker.start()
+
+        render_started = threading.Event()
+        render_release = threading.Event()
+        calls: list[tuple[int, int, int]] = []
+        original = ProjectRenderingService.render_preview
+
+        def blocking_render(self, project_id, page_id, *, max_width=200, mode="preview"):
+            calls.append((project_id, page_id, max_width))
+            render_started.set()
+            assert render_release.wait(timeout=5.0), "blocked render was not released"
+            return original(self, project_id, page_id, max_width=max_width, mode=mode)
+
+        monkeypatch.setattr(ProjectRenderingService, "render_preview", blocking_render)
+
+        worker.submit(project_id, page_id, max_width=200, priority=1)
+        assert render_started.wait(timeout=5.0), "render never started"
+        assert worker.pending_count() == 1
+        worker.submit(project_id, page_id, max_width=200, priority=1)  # duplicate key
+        assert worker.pending_count() == 1
+        assert len(calls) == 1
+        render_release.set()
+        worker._queue.join()
+        assert len(calls) == 1
+        assert worker.pending_count() == 0
+        assert len(list((tmp_path / "previews" / "pages").glob("*.jpg"))) == 1
+        worker.stop()
+    finally:
+        database.close()
+
+
+def test_job_errors_recorded_under_parallelism(tmp_path):
+    """Failures on several parallel jobs are each recorded under their key."""
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        worker = PreviewWorker(database, preview_dir=tmp_path / "previews", worker_count=3)
+        worker.start()
+        for failed_page in (9998, 9999, 10000):  # nonexistent pages fail to render
+            worker.submit(9999, failed_page, max_width=200, priority=1)
+        worker._queue.join()
+        assert worker.last_error is not None
+        for failed_page in (9998, 9999, 10000):
+            assert worker.error_for(9999, failed_page, max_width=200) is not None
+        # A successful job still renders alongside the failures.
+        worker.submit(project_id, page_id, max_width=200, priority=0)
+        worker._queue.join()
+        assert worker.error_for(project_id, page_id, max_width=200) is None
+        assert len(list((tmp_path / "previews" / "pages").glob("*.jpg"))) == 1
+        worker.stop()
+    finally:
+        database.close()
+
+
+def test_async_warmup_dedup_and_single_detect(tmp_path):
+    """Warm-up de-dup is preserved across workers: detect runs once per identity."""
+    database, project_id, _ = _seed(tmp_path)
+    photo = tmp_path / "source" / "p0.jpg"
+    try:
+        detector = _RecordingDetector()
+        worker = PreviewWorker(
+            database,
+            preview_dir=tmp_path / "previews",
+            object_detector=detector,
+            worker_count=2,
+        )
+        identity = (photo.stat().st_mtime_ns, photo.stat().st_size)
+        worker.submit_warmup(project_id, photo, identity=identity)
+        worker.submit_warmup(project_id, photo, identity=identity)
+        assert worker.pending_count() == 1
+        worker.start()
+        worker._queue.join()
+        assert worker.pending_count() == 0
+        with Image.open(photo) as image:
+            assert detector.calls == [image.size]
+        assert (project_id, str(photo), identity) in worker._warmed
+        worker.stop()
+    finally:
+        database.close()
+
+
+def test_start_twice_does_not_duplicate_threads(tmp_path):
+    """Calling start() twice runs exactly one pool of worker_count threads."""
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        worker = PreviewWorker(database, preview_dir=tmp_path / "previews", worker_count=2)
+        worker.start()
+        worker.start()  # must be a no-op
+        worker.submit(project_id, page_id, max_width=200, priority=1)
+        worker._queue.join()
+        assert sum(thread.is_alive() for thread in worker._threads) == 2
+        worker.stop()
+        assert all(not thread.is_alive() for thread in worker._threads)
+    finally:
+        database.close()
+
+
+def test_stop_before_start_is_safe(tmp_path):
+    """stop() before start() returns without hanging or starting threads."""
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        worker = PreviewWorker(database, preview_dir=tmp_path / "previews", worker_count=2)
+        worker.stop()
+        worker.start()
+        worker.submit(project_id, page_id, max_width=200, priority=1)
+        worker._queue.join()
+        assert worker.pending_count() == 0
+        assert sum(thread.is_alive() for thread in worker._threads) == 2
+        worker.stop()
+        assert all(not thread.is_alive() for thread in worker._threads)
+    finally:
+        database.close()
+
+
+def test_restart_after_stop_works(tmp_path):
+    """A stopped worker can be restarted and renders new jobs on fresh threads."""
+    database, project_id, page_id = _seed(tmp_path)
+    try:
+        preview_dir = tmp_path / "previews"
+        worker = PreviewWorker(database, preview_dir=preview_dir, worker_count=2)
+        for _ in range(2):
+            worker.start()
+            worker.submit(project_id, page_id, max_width=200, priority=1)
+            worker._queue.join()
+            assert worker.pending_count() == 0
+            assert len(list((preview_dir / "pages").glob("*.jpg"))) >= 1
+            worker.stop()
+            assert all(not thread.is_alive() for thread in worker._threads)
+            assert not any(
+                thread.is_alive() and thread.name.startswith("preview-worker")
+                for thread in threading.enumerate()
+            )
     finally:
         database.close()

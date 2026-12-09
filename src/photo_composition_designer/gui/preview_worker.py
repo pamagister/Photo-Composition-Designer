@@ -6,8 +6,9 @@ The worker coalesces duplicate jobs and prioritises visible-page previews
 the request thread never holds a DB connection while the render runs.
 
 The worker is owned by the app lifespan: :class:`PreviewWorker` runs a
-single background thread, and :class:`SynchronousPreviewWorker` renders
-inline for tests that need deterministic timing.
+small pool of background threads that share one priority queue, and
+:class:`SynchronousPreviewWorker` renders inline for tests that need
+deterministic timing.
 """
 
 from __future__ import annotations
@@ -82,14 +83,25 @@ def _warm_photo(detector: ObjectDetector, photo_path: Path) -> None:
     detector.detect(image)
 
 
+#: Sentinel enqueued once per worker to shut the pool down. It sorts after
+#: every real job (priorities 0-2) so pending work drains before threads exit.
+_STOP_SENTINEL = (3, -1, None)
+
+
 class PreviewWorker:
-    """Single-worker queue for background preview rendering.
+    """Priority queue of preview render jobs drained by a small pool of workers.
 
     The worker coalesces duplicate jobs (same project/page/width/mode) and
     prioritises visible-page previews (priority 0) over background page
     refresh (priority 1) and detection warm-up (priority 2). SQLite
     connections are created and closed in the worker thread so the request
     thread never holds a DB connection while the render runs.
+
+    ``worker_count`` threads share the single queue and its coalescing sets.
+    :meth:`stop` enqueues one sentinel per thread and joins all of them, so
+    no worker thread is left alive. :meth:`start` is idempotent, calling
+    :meth:`stop` before :meth:`start` is a safe no-op, and a stopped worker
+    can be restarted with :meth:`start`.
     """
 
     def __init__(
@@ -101,6 +113,7 @@ class PreviewWorker:
         object_detector: ObjectDetector | None = None,
         detector_provider: Callable[[], ObjectDetector | None] | None = None,
         anniversaries_provider: Callable[[], Path | None] | None = None,
+        worker_count: int = 2,
     ) -> None:
         self._database = database
         self._preview_dir = preview_dir
@@ -108,27 +121,61 @@ class PreviewWorker:
         self._object_detector = object_detector
         self._detector_provider = detector_provider
         self._anniversaries_provider = anniversaries_provider
+        self._worker_count = max(1, int(worker_count))
         self._queue: queue.PriorityQueue = queue.PriorityQueue()
         self._lock = threading.Lock()
         self._pending: set[PreviewJobKey] = set()
         self._pending_warmups: set[tuple[int, str, tuple[int, int]]] = set()
         self._warmed: set[tuple[int, str, tuple[int, int]]] = set()
         self._seq = 0
-        self._thread = threading.Thread(target=self._run, daemon=True, name="preview-worker")
+        self._threads: list[threading.Thread] = [
+            threading.Thread(target=self._run, daemon=True, name=f"preview-worker-{i}")
+            for i in range(self._worker_count)
+        ]
+        self._started = False
         self._last_error: str | None = None
         self._job_errors: dict[PreviewJobKey, str] = {}
+        # Guard the periodic stale-preview cleanup so exactly one worker runs
+        # it at a time; other workers skip that cycle.
+        self._cleanup_guard = threading.Lock()
 
     def start(self) -> None:
-        """Start the background worker thread."""
-        if not self._thread.is_alive():
-            self._thread.start()
+        """Start the worker threads.
+
+        Idempotent: calling :meth:`start` while workers are running is a
+        no-op. After :meth:`stop`, a fresh pool is created, so restarting
+        works.
+        """
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+            self._threads = [
+                threading.Thread(target=self._run, daemon=True, name=f"preview-worker-{i}")
+                for i in range(self._worker_count)
+            ]
+        for thread in self._threads:
+            thread.start()
 
     def stop(self) -> None:
-        """Stop the worker thread, waiting up to 5 seconds for it to finish."""
-        # Use a tuple sentinel so the priority queue never compares ``None``
-        # with queued jobs while it drains pending work.
-        self._queue.put((3, -1, None))
-        self._thread.join(timeout=5.0)
+        """Stop all worker threads, waiting up to 5 seconds for each to finish.
+
+        One sentinel is enqueued per worker; sentinels sort after every real
+        job so pending work drains before threads exit, and every thread is
+        joined. Calling :meth:`stop` before :meth:`start` or more than once
+        is a safe no-op.
+        """
+        with self._lock:
+            started = self._started
+            self._started = False
+            threads = list(self._threads)
+            self._threads = []
+        if not started:
+            return
+        for _ in range(self._worker_count):
+            self._queue.put(_STOP_SENTINEL)
+        for thread in threads:
+            thread.join(timeout=5.0)
 
     def submit(
         self,
@@ -191,7 +238,8 @@ class PreviewWorker:
     @property
     def last_error(self) -> str | None:
         """Return the last error message, or ``None`` if no error occurred."""
-        return self._last_error
+        with self._lock:
+            return self._last_error
 
     def error_for(
         self,
@@ -230,7 +278,13 @@ class PreviewWorker:
         while True:
             now = time.monotonic()
             if now >= next_cache_cleanup:
-                self._cleanup_stale_previews()
+                # The cleanup is periodic and best-effort: exactly one worker
+                # runs it per cycle, the others skip that cycle.
+                if self._cleanup_guard.acquire(blocking=False):
+                    try:
+                        self._cleanup_stale_previews()
+                    finally:
+                        self._cleanup_guard.release()
                 next_cache_cleanup = time.monotonic() + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
             try:
                 item = self._queue.get(timeout=max(0.0, next_cache_cleanup - time.monotonic()))
@@ -247,7 +301,8 @@ class PreviewWorker:
                     self._render(job)
             except Exception as exc:  # noqa: BLE001
                 message = str(exc)
-                self._last_error = message
+                with self._lock:
+                    self._last_error = message
                 if not isinstance(job, WarmupJob):
                     self._record_job_error(job.key, message)
             finally:
