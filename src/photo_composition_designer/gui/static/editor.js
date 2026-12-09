@@ -394,16 +394,60 @@
   });
 
   /* Keyboard crop: with an occupied slot selected, arrow keys nudge the focal
-   * point and +/- nudge the zoom. Changes are debounced and sent to the live
-   * crop endpoint; the preview image and sliders update in place so selection,
-   * scroll and focus survive. Arrow keys inside form fields are ignored. */
+   * point and +/- nudge the zoom. Rapid repeated taps in the same direction
+   * are collected in the slider values and applied in progressively larger
+   * steps (a streak), while a single tap keeps the fine step. Collected
+   * changes are flushed to the live crop endpoint on a throttle -- the first
+   * stroke schedules the flush and later strokes join it -- so the preview
+   * keeps moving while tapping continues instead of only after a pause. The
+   * preview image and sliders update in place so selection, scroll and focus
+   * survive. Arrow keys inside form fields are ignored. */
   const PAN_STEP = 0.02;
+  const PAN_STREAK_WINDOW_MS = 350;
+  const PAN_STREAK_TAPS_PER_STEP = 4;
+  const PAN_MAX_STREAK_MULTIPLIER = 6;
+  const CROP_FLUSH_MS = 120;
   const ZOOM_STEP = 0.02;
   const ZOOM_MIN = 1.0;
   const ZOOM_MAX = 3.0;
   let cropTimer = null;
   let pendingCrop = null;
   let lastCropSlotId = null;
+  let panStreakKey = null;
+  let panStreakSlotId = null;
+  let panStreakCount = 0;
+  let panStreakLastTime = 0;
+
+  function resetPanStreak() {
+    panStreakKey = null;
+    panStreakSlotId = null;
+    panStreakCount = 0;
+    panStreakLastTime = 0;
+  }
+
+  /* Step for one arrow tap: repeated taps in the same direction within the
+   * streak window grow the step up to PAN_MAX_STREAK_MULTIPLIER x PAN_STEP.
+   * A pause longer than the window, a direction change, a zoom key or a
+   * different slot restarts the streak at the fine step. */
+  function panStepFor(key, slotId) {
+    const now = Date.now();
+    if (
+      key !== panStreakKey ||
+      slotId !== panStreakSlotId ||
+      now - panStreakLastTime > PAN_STREAK_WINDOW_MS
+    ) {
+      panStreakKey = key;
+      panStreakSlotId = slotId;
+      panStreakCount = 0;
+    }
+    panStreakLastTime = now;
+    panStreakCount += 1;
+    const multiplier = Math.min(
+      PAN_MAX_STREAK_MULTIPLIER,
+      1 + Math.floor((panStreakCount - 1) / PAN_STREAK_TAPS_PER_STEP)
+    );
+    return PAN_STEP * multiplier;
+  }
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -433,22 +477,31 @@
     let focusX = parseFloat(inputs.focusX.value);
     let focusY = parseFloat(inputs.focusY.value);
 
+    /* At 1x zoom only the axis with uncropped source area can pan; above 1x
+     * both axes can. When the ratios are unknown, allow the pan instead of
+     * silently blocking it -- the renderer clamps to the source image. */
     const sourceRatio = parseFloat(inputs.slot.dataset.cropSourceRatio);
     const targetRatio = parseFloat(inputs.slot.dataset.cropTargetRatio);
-    const horizontalCrop = sourceRatio > targetRatio;
-    const verticalCrop = sourceRatio < targetRatio;
+    const ratiosKnown =
+      Number.isFinite(sourceRatio) && Number.isFinite(targetRatio) && targetRatio > 0;
+    const horizontalCrop = ratiosKnown && sourceRatio > targetRatio;
+    const verticalCrop = ratiosKnown && sourceRatio < targetRatio;
+    const canPanX = zoom > ZOOM_MIN || !ratiosKnown || horizontalCrop;
+    const canPanY = zoom > ZOOM_MIN || !ratiosKnown || verticalCrop;
 
-    if (key === "ArrowLeft" && (zoom > ZOOM_MIN || horizontalCrop)) focusX -= PAN_STEP;
-    else if (key === "ArrowRight" && (zoom > ZOOM_MIN || horizontalCrop)) focusX += PAN_STEP;
-    else if (key === "ArrowUp" && (zoom > ZOOM_MIN || verticalCrop)) focusY -= PAN_STEP;
-    else if (key === "ArrowDown" && (zoom > ZOOM_MIN || verticalCrop)) focusY += PAN_STEP;
+    if (key === "ArrowLeft" && canPanX) focusX -= panStepFor(key, selectedSlotId);
+    else if (key === "ArrowRight" && canPanX) focusX += panStepFor(key, selectedSlotId);
+    else if (key === "ArrowUp" && canPanY) focusY -= panStepFor(key, selectedSlotId);
+    else if (key === "ArrowDown" && canPanY) focusY += panStepFor(key, selectedSlotId);
     else if (key.startsWith("Arrow")) {
       event.preventDefault();
       return;
     }
     else if (key === "+" || key === "=" || event.code === "NumpadAdd") {
+      resetPanStreak();
       zoom = clamp(zoom + ZOOM_STEP, ZOOM_MIN, ZOOM_MAX);
     } else if (key === "-" || key === "_" || event.code === "NumpadSubtract") {
+      resetPanStreak();
       zoom = clamp(zoom - ZOOM_STEP, ZOOM_MIN, ZOOM_MAX);
     } else handled = false;
 
@@ -467,11 +520,25 @@
       crop_focus_x: focusX,
       crop_focus_y: focusY,
     };
-    if (cropTimer) window.clearTimeout(cropTimer);
-    cropTimer = window.setTimeout(flushCrop, 120);
+    scheduleCropFlush();
+  }
+
+  /* Throttle (not debounce): schedule one flush CROP_FLUSH_MS after the
+   * first collected stroke; strokes arriving during the window join the same
+   * flush because pendingCrop is replaced with the latest slider values. */
+  function scheduleCropFlush() {
+    if (cropTimer) return;
+    cropTimer = window.setTimeout(function () {
+      cropTimer = null;
+      flushCrop();
+    }, CROP_FLUSH_MS);
   }
 
   function flushCrop() {
+    if (cropTimer) {
+      window.clearTimeout(cropTimer);
+      cropTimer = null;
+    }
     if (!pendingCrop) return;
     const canvas = document.querySelector(".editor-canvas");
     if (!canvas) {

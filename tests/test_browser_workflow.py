@@ -603,6 +603,34 @@ def test_keyboard_pan_at_minimal_zoom_reaches_and_stops_at_crop_edge(live_server
     assert float(focus_x.input_value()) == pytest.approx(1.0)
 
 
+def test_keyboard_pan_accelerates_on_rapid_repeated_taps(live_server, browser_page):
+    page = browser_page
+    photo_ids = live_server["photo_ids"]
+    _open_editor(page, live_server, live_server["page_ids"][0])
+
+    zone = page.locator('.slot-dropzone[data-slot-key="slot_0"]')
+    page.locator(f'.unused-item[data-photo-id="{photo_ids[0]}"]').drag_to(zone)
+    if "selected" not in (zone.get_attribute("class") or ""):
+        zone.click()
+    expect(zone).to_have_class("slot-dropzone occupied selected")
+
+    slot = _slot(page, "slot_0")
+    focus_x = slot.locator('input[name="crop_focus_x"]')
+    initial_focus = float(focus_x.input_value())
+
+    # Ten rapid taps in the same direction must move further than ten fine
+    # 0.02 steps: collected strokes accelerate the pan.
+    for _ in range(10):
+        page.keyboard.press("ArrowRight")
+    accelerated = float(focus_x.input_value())
+    assert accelerated > initial_focus + 10 * 0.02 + 0.01
+
+    # After a pause the streak resets, so a single tap is a fine 0.02 step.
+    page.wait_for_timeout(400)
+    page.keyboard.press("ArrowRight")
+    assert float(focus_x.input_value()) == pytest.approx(accelerated + 0.02)
+
+
 def test_auto_layout_add_reflow_and_remove_empty(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -16,11 +17,13 @@ from photo_composition_designer.gui.app import create_app
 from photo_composition_designer.gui.settings import GuiSettings
 from photo_composition_designer.project.editing import PageEditingService
 from photo_composition_designer.project.inventory import InventoryService
+from photo_composition_designer.project.rendering import collage_box_for_page, profile_from_project
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
     LayoutRepository,
     PageRepository,
     PhotoRepository,
+    ProjectRepository,
 )
 from photo_composition_designer.project.services import ProjectService
 
@@ -900,6 +903,51 @@ def test_crop_live_persists_clamps_and_returns_revision(editor_client, tmp_path)
     # Focus values are normalized crop positions; the renderer applies image bounds.
     assert assignment.crop_focus_x == pytest.approx(1.0)
     assert assignment.crop_focus_y == pytest.approx(0.0)
+
+
+def test_editor_canvas_crop_target_ratio_uses_collage_box(editor_client, tmp_path):
+    """The keyboard-pan gate ratio must come from the collage box, not the page.
+
+    Slot coordinates are normalized to the collage box (the renderer crops
+    against ``box.width``/``box.height``), while the full page has a different
+    aspect ratio. Using the page ratio misclassifies which axis still has
+    uncropped source area at 1x zoom, so e.g. vertical panning of a photo that
+    is narrower than its slot was wrongly blocked until zooming in.
+    """
+    # slots=4 selects the four_quadrants layout (slots<=2 would be two_columns).
+    project_id, page_id, _, slot_ids = _seed_via_client(tmp_path, photo_count=4, slots=4)
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}")
+
+    assert response.status_code == 200
+    database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
+    try:
+        with database.connect() as connection:
+            page = PageRepository(connection).get(page_id)
+            project = ProjectRepository(connection).get(project_id)
+            assert page is not None and page.layout_id is not None and project is not None
+            layout = LayoutRepository(connection).get_by_id(page.layout_id)
+            assert layout is not None
+            slot = next(s for s in layout.slots if s.id == slot_ids[0])
+        profile = profile_from_project(project)
+        box = collage_box_for_page(page, profile)
+    finally:
+        database.close()
+
+    expected = (box.width * slot.width) / (box.height * slot.height)
+    page_width, page_height = profile.page_size_px()
+    page_based = (page_width * slot.width) / (page_height * slot.height)
+    match = re.search(
+        rf'data-slot-id="{slot_ids[0]}"[^>]*data-crop-target-ratio="([^"]+)"',
+        response.text,
+    )
+    assert match is not None
+    assert float(match.group(1)) == pytest.approx(expected)
+    # Guard the premise: the collage-box and page ratios really differ here,
+    # and the seeded landscape photo (40x30) is narrower than the slot, so
+    # vertical panning at 1x zoom must be allowed by the JavaScript gate.
+    assert float(match.group(1)) != pytest.approx(page_based)
+    assert 40 / 30 < expected
 
 
 def test_crop_live_rejects_missing_assignment(editor_client, tmp_path):

@@ -277,13 +277,16 @@
         {% for slot in slots %}
         {% set assignment = slot_assignment_map.get(slot.id) %}
         {% set photo = photos_by_id.get(assignment.photo_id) if assignment else None %}
+        {# Slot coordinates are normalized to the collage box, so the rendered
+           slot ratio must use the collage box size, not the full page size. #}
+        {% set crop_target_ratio = (collage_box.width * slot.width) / (collage_box.height * slot.height) if collage_box else (profile.page_size_px()[0] * slot.width) / (profile.page_size_px()[1] * slot.height) %}
         <div class="slot {% if photo %}occupied{% else %}empty{% endif %}"
              data-slot-id="{{ slot.id }}"
              data-slot-key="{{ slot.slot_key }}"
              {% if photo %}
              data-photo-meta="{{ photo | photo_meta }}"
              data-crop-source-ratio="{{ photo.width / photo.height }}"
-             data-crop-target-ratio="{{ (profile.page_size_px()[0] * slot.width) / (profile.page_size_px()[1] * slot.height) }}"
+             data-crop-target-ratio="{{ crop_target_ratio }}"
              {% endif %}
              role="group"
              tabindex="0"

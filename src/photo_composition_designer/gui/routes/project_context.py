@@ -109,7 +109,7 @@ def _preview_overlay_data(page, profile, slots, slot_assignment_map):
     """
     show_description = profile.layout.use_photo_description and not page.hide_description
     if not slots and not show_description:
-        return [], None
+        return [], None, None
     prepared = prepared_collage_for_page(page, profile)
     occupied = set(slot_assignment_map)
     overlays = []
@@ -127,12 +127,12 @@ def _preview_overlay_data(page, profile, slots, slot_assignment_map):
                 "height": round(rect.height, 4),
             }
         )
-    return overlays, _description_overlay_data(prepared)
+    return overlays, _description_overlay_data(prepared), prepared.box
 
 
 def _slot_overlay_data(page, profile, slots, slot_assignment_map):
     """Build per-slot overlay rectangles (page percentages) for the preview."""
-    overlays, _ = _preview_overlay_data(page, profile, slots, slot_assignment_map)
+    overlays, _, _ = _preview_overlay_data(page, profile, slots, slot_assignment_map)
     return overlays
 
 
@@ -267,11 +267,11 @@ def _project_context(
                 thumb_cache_keys[pg.id] = key
 
     if selected is not None:
-        slot_overlays, description_overlay = _preview_overlay_data(
+        slot_overlays, description_overlay, collage_box = _preview_overlay_data(
             selected, profile, slots, slot_assignment_map
         )
     else:
-        slot_overlays, description_overlay = [], None
+        slot_overlays, description_overlay, collage_box = [], None, None
     collage_overlay = (
         _collage_overlay_data(selected, profile) if selected is not None and not slots else None
     )
@@ -303,6 +303,7 @@ def _project_context(
         "slot_overlays": slot_overlays,
         "description_overlay": description_overlay,
         "collage_overlay": collage_overlay,
+        "collage_box": collage_box,
         "catalogue": layout_choices(),
         "source_states": source_states,
         "preview_trim_mm": settings.preview_trim_mm if settings is not None else 0.0,
@@ -362,7 +363,7 @@ def _page_context(
         if not (settings.preview_dir() / "pages" / f"{thumb_cache_key}.jpg").is_file():
             thumb_cache_key = ""
 
-    slot_overlays, description_overlay = _preview_overlay_data(
+    slot_overlays, description_overlay, collage_box = _preview_overlay_data(
         page, profile, slots, slot_assignment_map
     )
     collage_overlay = _collage_overlay_data(page, profile) if not slots else None
@@ -388,6 +389,7 @@ def _page_context(
         "slot_overlays": slot_overlays,
         "description_overlay": description_overlay,
         "collage_overlay": collage_overlay,
+        "collage_box": collage_box,
         "catalogue": layout_choices(),
         "thumb_cache_key": thumb_cache_key,
         "preview_trim_mm": settings.preview_trim_mm if settings is not None else 0.0,
