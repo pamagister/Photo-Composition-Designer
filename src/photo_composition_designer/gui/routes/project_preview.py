@@ -178,6 +178,71 @@ def preview_status(
     return JSONResponse({"status": "refreshing", "revision": revision})
 
 
+@router.post("/projects/{project_id}/pages/{page_id}/preview/retry")
+def preview_retry(
+    request: Request,
+    project_id: int,
+    page_id: int,
+    database: DatabaseDependency,
+    settings: SettingsDependency,
+    max_width: int = Query(800, ge=120, le=1600),
+    mode: str = Query("preview"),
+) -> JSONResponse:
+    """Re-submit one failed page preview at visible-page priority.
+
+    Validation mirrors :func:`preview_status`: an unknown project/page pair
+    returns ``404`` with the same JSON error shape. Otherwise the job is
+    re-submitted at priority 0, which clears the job's recorded error (see
+    ``PreviewWorker.submit`` / ``SynchronousPreviewWorker.submit``).
+
+    The response contract mirrors the status endpoint's JSON vocabulary,
+    extended with ``retrying`` for an accepted re-submission: ``202`` with
+    ``{"status": "retrying", "revision": N}`` when the fresh job produced no
+    immediate failure, or ``200`` with
+    ``{"status": "error", "revision": N, "error": ...}`` when the synchronous
+    worker already failed it inline. The editor resumes polling
+    ``preview-status`` either way, which reports ``ready`` once rendered.
+    """
+    rendering = ProjectRenderingService(
+        database,
+        preview_dir=settings.preview_dir(),
+        anniversaries_path=settings.anniversaries_path,
+    )
+    connection = database.connect()
+    try:
+        page = PageRepository(connection).get(page_id)
+        if page is None or page.project_id != project_id:
+            return JSONResponse(
+                {"status": "error", "revision": 0, "error": "page not found"},
+                status_code=404,
+            )
+        revision = page.render_revision
+        # Validate the project exists for this page/mode/width combination,
+        # mirroring preview_status; the worker render itself stays async
+        # (or inline for the synchronous test worker).
+        rendering.preview_cache_path(project_id, page_id, max_width=max_width, mode=mode)
+    except ProjectNotFoundError as exc:
+        return JSONResponse(
+            {"status": "error", "revision": 0, "error": str(exc)},
+            status_code=404,
+        )
+    finally:
+        connection.close()
+
+    worker = getattr(request.app.state, "preview_worker", None)
+    if worker is not None:
+        worker.submit(project_id, page_id, max_width=max_width, mode=mode, priority=0)
+        error = getattr(worker, "error_for", None)
+        job_error = (
+            error(project_id, page_id, max_width=max_width, mode=mode)
+            if callable(error)
+            else worker.last_error
+        )
+        if job_error is not None:
+            return JSONResponse({"status": "error", "revision": revision, "error": job_error})
+    return JSONResponse({"status": "retrying", "revision": revision}, status_code=202)
+
+
 #: A preview cache key is a 24-character lowercase hex digest (SHA-256
 #: truncated). Validating the format prevents path traversal through the
 #: asset route's path parameter.

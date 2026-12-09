@@ -103,13 +103,13 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 **Phase gate:** local checks green; push deferred to end.
 
-### Phase 4: Retry failed previews — usability `[ ]`
+### Phase 4: Retry failed previews — usability `[x]`
 
 **Objective:** A stuck preview error has an in-UI recovery path.
 
-- [-] P4-W01: Retry POST endpoint (priority-0 resubmit, clears recorded error).
-- [ ] P4-W02: Editor UI: retry affordance shown on preview `error` status, wired via existing delegation.
-- [ ] P4-W03: Tests: error path → retry → fresh job/cleared error via TestClient.
+- [x] P4-W01: Retry POST endpoint (priority-0 resubmit, clears recorded error).
+- [x] P4-W02: Editor UI: retry affordance shown on preview `error` status, wired via existing delegation.
+- [x] P4-W03: Tests: error path → retry → fresh job/cleared error via TestClient.
 
 **Phase gate:** local checks green; push deferred to end.
 
@@ -117,7 +117,7 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 **Objective:** Users learn about unreadable roots and corrupt photos from `doctor`, not mid-edit.
 
-- [ ] P5-W01: Bounded per-project decode/readability reporting in `doctor.py` (≤3 examples, existing levels).
+- [-] P5-W01: Bounded per-project decode/readability reporting in `doctor.py` (≤3 examples, existing levels).
 - [ ] P5-W02: Tests: corrupt image and unreadable root fixtures; exit-code semantics unchanged.
 
 **Phase gate:** all phases committed locally; NO push (user instruction); issues #138–#142 left open with a summary comment (not pushed, CI not run remotely).
@@ -135,14 +135,14 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 ## Progress / Handoff
 
-- **Mode:** autopilot — **push cancelled by user: local commits only, no push at end, no remote CI for post-P1 commits**
+- **Mode:** autopilot — **local commits only, NO push (user instruction), no remote CI for post-P1 commits**
 - **Plan:** `docs/plans/2026-12-09-improvements-autopilot.md`
-- **Issues:** P1 #138 (pushed+CI green before push-cancel), P2 #139, P3 #140, P4 #141, P5 #142
-- **Completed:** P1 `d14658c` (origin); P2 `b2e4ab2` + local repair commits (thread-local DB, startup cleanup, flake test hygiene); P3 tests-only (existing detector disk cache verified sufficient — see Phase 3)
-- **Active:** P4-W01 `[-]` — retry failed preview (`gui/routes/project_preview.py` 125-178, `gui/static/editor.js` ~564)
-- **Next:** P5 doctor decode checks; then final report (no push)
-- **Relevant files:** `gui/routes/project_preview.py`, `gui/preview_worker.py` (`submit` clears job error), `gui/static/editor.js`, `cli/commands/doctor.py` (86-150)
-- **Decisions:** no push at end (user, latest instruction overrides plan); thread-local SQLite connections; startup cleanup synchronous in PreviewWorker.start()
+- **Issues:** P1 #138 (pushed+CI green pre-cancel), P2 #139, P3 #140, P4 #141, P5 #142
+- **Completed:** P1 `d14658c`; P2 `b2e4ab2`+`70a0418`; P3 `b262ed3`; P4 local commit (preview retry endpoint+UI, Refs #141)
+- **Active:** P5-W01 `[-]` — doctor decode checks (`cli/commands/doctor.py` `_check_sources_and_photos` lines 86-150)
+- **Next:** final fast-suite run, final report (no push, issues left open; optionally comment summaries)
+- **Relevant files:** `cli/commands/doctor.py`, `io/media.py` (`resolve_source_path`), existing doctor tests (grep tests for doctor)
+- **Decisions:** no push at end; doctor checks bounded (≤3 examples/project), existing ERROR/WARNING + exit codes unchanged
 - **Blockers:** none
-- **Last verified:** 2026-12-09, preview_worker+db+detector tests 34 passed, repeated 6x stable; fast suite re-run pending at end
-- **Context status:** clean — fresh subagent per phase
+- **Last verified:** P4: test_preview_assets 13 passed (main re-run); subagent fast suite 599 passed
+- **Context status:** clean — fresh subagent for P5

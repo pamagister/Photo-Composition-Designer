@@ -887,6 +887,19 @@ summary {
   to { transform: rotate(360deg); }
 }
 
+.page-preview-retry {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0.5rem 0;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.page-preview-retry[hidden] {
+  display: none;
+}
+
 .slot-dropzone {
   position: absolute;
   box-sizing: border-box;

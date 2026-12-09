@@ -84,6 +84,13 @@
         {% endif %}
         </div>
       </div>
+      <div class="page-preview-retry" role="alert" hidden>
+        <span>Preview failed to load.</span>
+        <button type="button"
+                class="page-preview-retry-button"
+                data-preview-retry
+                aria-label="Retry loading the page preview">Retry preview</button>
+      </div>
       {% if not slot_overlays and not (is_auto_layout and not slots) %}
       <p class="preview-hint" role="note">No slots to show on this page.</p>
       {% endif %}

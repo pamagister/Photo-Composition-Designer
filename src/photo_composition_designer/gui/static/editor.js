@@ -559,6 +559,12 @@
       ? canvas.querySelector(".page-preview-refreshing")
       : null;
     if (overlay) overlay.hidden = false;
+    /* The retry affordance belongs to the visible page preview only; a new
+     * poll supersedes any failure shown for the previous attempt. */
+    const retry = isMainPreview && canvas
+      ? canvas.querySelector(".page-preview-retry")
+      : null;
+    if (retry) retry.hidden = true;
 
     const statusUrl =
       `/projects/${projectId}/pages/${pageId}/preview-status?max_width=${width}`;
@@ -590,6 +596,7 @@
                 setTimeout(poll, 500);
                 return;
               }
+              if (retry) retry.hidden = true;
               image.onload = function () {
                 if (overlay) overlay.hidden = true;
               };
@@ -606,6 +613,11 @@
             loaded.src = url;
           } else if (data.status === "error") {
             if (overlay) overlay.hidden = true;
+            if (retry) {
+              retry.hidden = false;
+              const retryButton = retry.querySelector("[data-preview-retry]");
+              if (retryButton) retryButton.disabled = false;
+            }
             console.error("Preview refresh failed:", data.error || "unknown error");
           } else {
             setTimeout(poll, 500);
@@ -619,6 +631,42 @@
 
     poll();
   }
+
+  /* Retry a failed visible preview: POST the retry endpoint (which
+   * re-submits the job at priority 0 and clears its recorded error), then
+   * resume normal polling via refreshPreview. Delegation is required because
+   * canvas swaps replace the button node; refreshPreview's poll token keeps
+   * exactly one poller alive for the image, and a disconnected image (page
+   * switch) stops its poller via the existing isConnected/token guards. */
+  document.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-preview-retry]");
+    if (!button) return;
+    const canvas = button.closest(".editor-canvas");
+    if (!canvas) return;
+    const image = canvas.querySelector(".page-preview-image");
+    if (!image) return;
+    const retry = button.closest(".page-preview-retry");
+    if (retry) retry.hidden = true;
+    button.disabled = true;
+    const width = Number(image.dataset.previewWidth || 800);
+    const retryUrl =
+      `/projects/${canvas.dataset.projectId}/pages/${canvas.dataset.pageId}` +
+      `/preview/retry?max_width=${width}`;
+    function resumePolling() {
+      if (image.isConnected) {
+        refreshPreview(
+          canvas.dataset.projectId,
+          canvas.dataset.pageId,
+          canvas.dataset.renderRevision,
+          image
+        );
+      }
+    }
+    fetch(retryUrl, { method: "POST" })
+      .then(function (response) { return response.json(); })
+      .catch(function () { return null; })
+      .then(resumePolling);
+  });
 
   function watchPreviewImages() {
     const canvas = document.querySelector(".editor-canvas");

@@ -32,6 +32,7 @@ from photo_composition_designer.gui.preview_cache import (
 )
 from photo_composition_designer.gui.settings import GuiSettings
 from photo_composition_designer.project.inventory import InventoryService
+from photo_composition_designer.project.rendering import ProjectRenderingService
 from photo_composition_designer.project.repositories import PageRepository
 from photo_composition_designer.project.services import ProjectService
 
@@ -339,3 +340,135 @@ def test_preview_route_returns_200_with_sync_worker(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
     assert len(response.content) > 100  # Not the 1x1 placeholder
+
+
+def test_preview_retry_resubmits_after_error(tmp_path, monkeypatch):
+    """Retry re-submits a failed preview; once the cause is fixed it renders.
+
+    The render failure is real: ``ProjectRenderingService.render_preview``
+    is monkeypatched to raise (the same seam ``test_preview_worker`` uses)
+    while ``failing`` is enabled, so the synchronous worker records the
+    error for the exact job instead of a seeded dict entry.
+    """
+    monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
+    client = TestClient(create_app(GuiSettings(), sync_preview_worker=True))
+    project_id, page_id = _seed(tmp_path)
+    worker = client.app.state.preview_worker
+
+    calls: list[tuple[int, int, int]] = []
+    failing = {"enabled": True}
+    original_render = ProjectRenderingService.render_preview
+
+    def flaky_render(self, proj_id, pg_id, *, max_width=800, mode="preview"):
+        calls.append((proj_id, pg_id, max_width))
+        if failing["enabled"]:
+            raise RuntimeError("boom render failed")
+        return original_render(self, proj_id, pg_id, max_width=max_width, mode=mode)
+
+    monkeypatch.setattr(ProjectRenderingService, "render_preview", flaky_render)
+
+    status = client.get(
+        f"/projects/{project_id}/pages/{page_id}/preview-status", params={"max_width": 200}
+    )
+    assert status.status_code == 200
+    assert status.json()["status"] == "error"
+    assert "boom render failed" in status.json()["error"]
+    assert worker.error_for(project_id, page_id, max_width=200) is not None
+    assert len(calls) == 1
+
+    # Retrying while the cause persists submits a fresh job (second render
+    # attempt) and records the failure again.
+    retry = client.post(
+        f"/projects/{project_id}/pages/{page_id}/preview/retry", params={"max_width": 200}
+    )
+    assert retry.status_code == 200
+    assert retry.json()["status"] == "error"
+    assert "boom render failed" in retry.json()["error"]
+    assert len(calls) == 2
+    assert worker.error_for(project_id, page_id, max_width=200) is not None
+
+    # Fix the cause; the next retry clears the recorded error, submits a
+    # fresh job, and the preview renders.
+    failing["enabled"] = False
+    retry = client.post(
+        f"/projects/{project_id}/pages/{page_id}/preview/retry", params={"max_width": 200}
+    )
+    assert retry.status_code == 202
+    assert retry.json()["status"] == "retrying"
+    assert retry.json()["revision"] >= 0
+    assert len(calls) == 3
+    assert worker.error_for(project_id, page_id, max_width=200) is None
+
+    status = client.get(
+        f"/projects/{project_id}/pages/{page_id}/preview-status", params={"max_width": 200}
+    )
+    assert status.status_code == 200
+    assert status.json()["status"] == "ready"
+
+    preview = client.get(
+        f"/projects/{project_id}/pages/{page_id}/preview", params={"max_width": 200}
+    )
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "image/jpeg"
+    assert len(preview.content) > 100  # Not the 1x1 placeholder
+
+
+def test_preview_retry_unknown_page_or_project_errors_like_preview_status(tmp_path, monkeypatch):
+    """Retry validates project/page like preview-status and submits nothing."""
+    monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
+    client = TestClient(create_app(GuiSettings(), sync_preview_worker=True))
+    project_id, page_id = _seed(tmp_path)
+    worker = client.app.state.preview_worker
+
+    submissions: list[tuple[int, int]] = []
+    original_submit = worker.submit
+
+    def recording_submit(proj_id, pg_id, **kwargs):
+        submissions.append((proj_id, pg_id))
+        return original_submit(proj_id, pg_id, **kwargs)
+
+    worker.submit = recording_submit
+
+    missing_page = client.post(
+        f"/projects/{project_id}/pages/9999/preview/retry", params={"max_width": 200}
+    )
+    assert missing_page.status_code == 404
+    assert missing_page.json() == {
+        "status": "error",
+        "revision": 0,
+        "error": "page not found",
+    }
+
+    missing_project = client.post(
+        f"/projects/9999/pages/{page_id}/preview/retry", params={"max_width": 200}
+    )
+    assert missing_project.status_code == 404
+    assert missing_project.json()["status"] == "error"
+    assert missing_project.json()["error"] == "page not found"
+
+    # The sibling status endpoint errors the same way for an unknown page.
+    sibling = client.get(
+        f"/projects/{project_id}/pages/9999/preview-status", params={"max_width": 200}
+    )
+    assert sibling.status_code == 404
+    assert sibling.json()["error"] == "page not found"
+
+    assert submissions == []
+
+
+def test_editor_canvas_shows_hidden_preview_retry_button(tmp_path, monkeypatch):
+    """The editor canvas carries a hidden, keyboard-operable retry button."""
+    monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
+    client = TestClient(create_app(GuiSettings(), sync_preview_worker=True))
+    project_id, page_id = _seed(tmp_path)
+
+    response = client.get(f"/projects/{project_id}/pages/{page_id}")
+
+    assert response.status_code == 200
+    assert 'class="page-preview-retry" role="alert" hidden' in response.text
+    assert "data-preview-retry" in response.text
+    assert 'aria-label="Retry loading the page preview"' in response.text
+    assert ">Retry preview</button>" in response.text
