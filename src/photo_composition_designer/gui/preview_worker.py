@@ -162,9 +162,7 @@ class PreviewWorker:
         # afterwards use the shared deadline via _cleanup_due().
         self._cleanup_stale_previews()
         with self._cleanup_guard:
-            self._next_cache_cleanup = (
-                time.monotonic() + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
-            )
+            self._next_cache_cleanup = time.monotonic() + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
         for thread in self._threads:
             thread.start()
 
