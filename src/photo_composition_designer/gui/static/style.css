@@ -1043,6 +1043,17 @@ summary {
   font-size: 0.7rem;
 }
 
+/* One-line metadata for the selected slot's photo; replaces the hint and
+ * truncates with an ellipsis instead of wrapping (full text in the title). */
+.preview-photo-info {
+  margin: 0.4rem 0.5rem 0;
+  color: var(--text);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .preview-notice {
   position: absolute;
   top: 0.5rem;

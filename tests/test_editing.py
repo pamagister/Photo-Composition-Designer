@@ -856,6 +856,21 @@ def test_editor_canvas_dropzones_mark_occupied_slots(editor_client, tmp_path):
     assert f'data-photo-id="{photo_ids[0]}"' in response.text
 
 
+def test_editor_canvas_carries_photo_meta_for_occupied_slots(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_via_client(tmp_path, photo_count=4, slots=1)
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}")
+
+    assert response.status_code == 200
+    # The occupied dropzone and its slot card both carry the one-line meta;
+    # the hint/info line pair sits below the preview.
+    assert response.text.count("data-photo-meta=") == 2
+    assert 'data-photo-meta="photo_00.jpg · 40 × 30 px' in response.text
+    assert "data-preview-hint" in response.text
+    assert "data-preview-photo-info" in response.text
+    assert "hidden></p>" in response.text
+
+
 def test_crop_live_persists_clamps_and_returns_revision(editor_client, tmp_path):
     project_id, page_id, photo_ids, slot_ids = _seed_via_client(tmp_path, photo_count=1, slots=1)
     before = _stored_revision(page_id)

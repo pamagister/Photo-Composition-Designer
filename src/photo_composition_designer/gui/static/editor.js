@@ -266,16 +266,37 @@
       .forEach((node) => node.classList.remove("selected"));
   }
 
+  /* The line below the preview either shows the keyboard hint (no photo
+   * selected) or a one-line summary of the selected slot's photo. The meta
+   * text is rendered server-side into data-photo-meta on both slot nodes. */
+  function updatePreviewInfo() {
+    const hint = document.querySelector("[data-preview-hint]");
+    const info = document.querySelector("[data-preview-photo-info]");
+    if (!hint || !info) return;
+    let meta = "";
+    if (selectedSlotId) {
+      slotNodes(selectedSlotId).forEach((node) => {
+        if (!meta && node.dataset.photoMeta) meta = node.dataset.photoMeta;
+      });
+    }
+    info.textContent = meta;
+    info.title = meta;
+    info.hidden = !meta;
+    hint.hidden = Boolean(meta);
+  }
+
   function selectSlot(slotId, source) {
     const id = String(slotId);
     if (selectedSlotId === id) {
       clearSlotSelection();
       selectedSlotId = null;
+      updatePreviewInfo();
       return;
     }
     clearSlotSelection();
     selectedSlotId = id;
     slotNodes(id).forEach((node) => node.classList.add("selected"));
+    updatePreviewInfo();
     /* Scroll the right-hand slot into view without scrolling dropzones. */
     const panelSlot = document.querySelector(`.slot[data-slot-id="${id}"]`);
     if (panelSlot && source !== panelSlot) {
@@ -329,10 +350,12 @@
       document.querySelectorAll(`.slot-dropzone[data-slot-id="${selectedSlotId}"]`).length === 0
     ) {
       selectedSlotId = null;
+      updatePreviewInfo();
       return;
     }
     if (selectedSlotId) {
       slotNodes(selectedSlotId).forEach((node) => node.classList.add("selected"));
+      updatePreviewInfo();
     }
   });
 

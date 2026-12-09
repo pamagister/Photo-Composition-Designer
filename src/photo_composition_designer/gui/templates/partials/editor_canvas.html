@@ -63,7 +63,7 @@
         <div class="slot-dropzone {{ 'occupied' if overlay.occupied else 'empty' }}"
              data-slot-id="{{ overlay.slot_id }}"
              data-slot-key="{{ overlay.slot_key }}"
-             {% if overlay.occupied %}data-photo-id="{{ overlay.photo_id }}"{% endif %}
+             {% if overlay.occupied %}data-photo-id="{{ overlay.photo_id }}" data-photo-meta="{{ photos_by_id.get(overlay.photo_id) | photo_meta }}"{% endif %}
              role="group"
              tabindex="0"
              {% if overlay.occupied %}draggable="true"{% endif %}
@@ -94,10 +94,11 @@
       </div>
       {% endif %}
       {% if slot_overlays %}
-      <p class="preview-hint" role="note">
+      <p class="preview-hint" data-preview-hint role="note">
         Drag photos onto the preview, or select a slot and use the arrow keys to
         adjust the crop and <kbd>+</kbd>/<kbd>-</kbd> to zoom.
       </p>
+      <p class="preview-photo-info" data-preview-photo-info role="note" hidden></p>
       {% endif %}
     </div>
 
@@ -273,6 +274,7 @@
              data-slot-id="{{ slot.id }}"
              data-slot-key="{{ slot.slot_key }}"
              {% if photo %}
+             data-photo-meta="{{ photo | photo_meta }}"
              data-crop-source-ratio="{{ photo.width / photo.height }}"
              data-crop-target-ratio="{{ (profile.page_size_px()[0] * slot.width) / (profile.page_size_px()[1] * slot.height) }}"
              {% endif %}

@@ -482,6 +482,39 @@ def test_dropzone_selects_matching_slot(live_server, browser_page):
     expect(_slot(page, "slot_1")).not_to_have_class(re.compile("selected"))
 
 
+def test_selected_slot_shows_photo_metadata_instead_of_hint(live_server, browser_page):
+    page = browser_page
+    photo_ids = live_server["photo_ids"]
+    _open_editor(page, live_server, live_server["page_ids"][0])
+
+    hint = page.locator("[data-preview-hint]")
+    info = page.locator("[data-preview-photo-info]")
+    expect(hint).to_be_visible()
+    expect(info).to_be_hidden()
+
+    # Selecting an empty slot keeps the hint.
+    page.locator('.slot-dropzone[data-slot-key="slot_1"]').click()
+    expect(hint).to_be_visible()
+    expect(info).to_be_hidden()
+
+    # Selecting the occupied slot replaces the hint with the photo metadata.
+    zone = page.locator('.slot-dropzone[data-slot-key="slot_0"]')
+    page.locator(f'.unused-item[data-photo-id="{photo_ids[0]}"]').drag_to(zone)
+    expect(_slot(page, "slot_0").locator("img")).to_have_attribute(
+        "data-photo-id", str(photo_ids[0])
+    )
+    zone.click()
+    expect(info).to_be_visible()
+    expect(info).to_contain_text("photo_00.jpg")
+    expect(info).to_contain_text("40 × 30 px")
+    expect(hint).to_be_hidden()
+
+    # Deselecting the slot restores the hint.
+    zone.click()
+    expect(hint).to_be_visible()
+    expect(info).to_be_hidden()
+
+
 def test_keyboard_crop_adjusts_focus_and_refreshes_preview(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]

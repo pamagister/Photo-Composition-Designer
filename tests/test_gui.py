@@ -14,6 +14,8 @@ from typer.testing import CliRunner
 from photo_composition_designer.cli.app import app as cli_app
 from photo_composition_designer.gui.app import create_app
 from photo_composition_designer.gui.settings import GuiSettings, load_gui_settings
+from photo_composition_designer.gui.templating import photo_meta_line
+from photo_composition_designer.project.models import PhotoAsset
 
 
 @pytest.fixture
@@ -654,6 +656,57 @@ def test_build_object_detector_returns_none_when_unavailable(tmp_path):
     assert build_object_detector(enabled=False, model_path=missing) is None
     assert build_object_detector(enabled=True, model_path=None) is None
     assert build_object_detector(enabled=True, model_path=missing) is None
+
+
+def _photo_asset(**overrides) -> PhotoAsset:
+    values = {
+        "id": 1,
+        "project_id": 1,
+        "source_root_id": 1,
+        "relative_path": "IMG_1234.jpg",
+        "filename": "IMG_1234.jpg",
+        "file_size": 2_621_440,
+        "mtime": None,
+        "digest": None,
+        "width": 6000,
+        "height": 4000,
+        "captured_at": "2024-05-01T12:34:56",
+        "gps_lat": 47.123456,
+        "gps_lon": 8.765432,
+        "available": True,
+        "created_at": "2024-05-01T12:34:56",
+    }
+    values.update(overrides)
+    return PhotoAsset(**values)
+
+
+def test_photo_meta_line_includes_known_fields():
+    assert photo_meta_line(_photo_asset()) == (
+        "IMG_1234.jpg · 2024-05-01 12:34 · 6000 × 4000 px · 2.5 MB · JPG · 47.1235, 8.7654"
+    )
+
+
+def test_photo_meta_line_omits_unknown_fields():
+    photo = _photo_asset(
+        filename="photo.png",
+        relative_path="photo.png",
+        file_size=512,
+        width=40,
+        height=30,
+        captured_at=None,
+        gps_lat=None,
+        gps_lon=None,
+    )
+
+    assert photo_meta_line(photo) == "photo.png · 40 × 30 px · 512 B · PNG"
+
+
+def test_photo_meta_line_formats_kilobytes_and_falls_back_for_dates():
+    photo = _photo_asset(file_size=1536, captured_at="kept-as-is", gps_lat=None, gps_lon=None)
+
+    assert "1.5 KB" in photo_meta_line(photo)
+    assert "kept-as-is" in photo_meta_line(photo)
+    assert photo_meta_line(None) == ""
 
 
 def test_check_page_is_under_construction(client):
