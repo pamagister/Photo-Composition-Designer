@@ -107,6 +107,67 @@ class ExportProgressTracker:
             return replace(self._states.get(project_id, ExportProgress()))
 
 
+@dataclass
+class ExportJob:
+    """Terminal outcome and inputs of one background export job per project."""
+
+    status: str = "idle"  # idle | running | done | error
+    error: str = ""
+    result: ExportResult | None = None
+    folder: str = ""
+    dpi: str = ""
+    jpeg_quality: str = ""
+    thread: threading.Thread | None = None
+
+
+class ExportJobRegistry:
+    """Thread-safe per-project export job registry with a duplicate guard.
+
+    One job per project may run at a time. A second export for the same project
+    while one is running is detected atomically and reported as the existing
+    running job instead of starting a duplicate render.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: dict[int, ExportJob] = {}
+
+    def start(self, project_id: int, job: ExportJob) -> ExportJob | None:
+        """Register ``job`` unless a job for ``project_id`` is already running.
+
+        Returns the existing running job when a duplicate is detected so the
+        caller can surface the running state. Returns ``None`` when the job was
+        registered and the caller may proceed with the render.
+        """
+        with self._lock:
+            existing = self._jobs.get(project_id)
+            if existing is not None and existing.status == "running":
+                return existing
+            self._jobs[project_id] = job
+            return None
+
+    def finish(
+        self,
+        project_id: int,
+        *,
+        status: str,
+        error: str = "",
+        result: ExportResult | None = None,
+    ) -> None:
+        """Publish the terminal outcome (``done`` or ``error``) of a job."""
+        with self._lock:
+            job = self._jobs.get(project_id)
+            if job is not None:
+                job.status = status
+                job.error = error
+                job.result = result
+
+    def get(self, project_id: int) -> ExportJob | None:
+        """Return the job record for ``project_id`` if one exists."""
+        with self._lock:
+            return self._jobs.get(project_id)
+
+
 class ProjectExporter:
     """Render project pages in order and write the requested output formats."""
 
@@ -326,6 +387,8 @@ class ProjectExporter:
 
 
 __all__ = [
+    "ExportJob",
+    "ExportJobRegistry",
     "ExportProgress",
     "ExportProgressTracker",
     "ExportResult",

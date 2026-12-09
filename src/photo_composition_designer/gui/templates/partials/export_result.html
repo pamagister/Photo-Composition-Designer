@@ -1,4 +1,6 @@
-{% if error %}
+{% if status == "running" %}
+<p class="muted" role="status">Exporting pages&hellip;</p>
+{% elif error %}
 <p class="error" role="alert">{{ error }}</p>
 <p class="muted">No pages were exported. Adjust the folder or project settings and try again.</p>
 {% elif result %}

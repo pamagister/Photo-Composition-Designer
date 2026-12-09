@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -14,17 +15,24 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 from photo_composition_designer.core.errors import ProjectError, ProjectNotFoundError
 from photo_composition_designer.core.output_profile import OutputProfile
+from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.gui.dependencies import (
-    DatabaseDependency,
     ObjectDetectorDependency,
     ProjectServiceDependency,
     SettingsDependency,
 )
 from photo_composition_designer.gui.settings import GuiSettings
 from photo_composition_designer.gui.templating import TEMPLATES
-from photo_composition_designer.io.export import ExportResult, ProjectExporter
+from photo_composition_designer.io.export import (
+    ExportJob,
+    ExportJobRegistry,
+    ExportProgressTracker,
+    ExportResult,
+    ProjectExporter,
+)
 from photo_composition_designer.project.rendering import profile_from_project
 from photo_composition_designer.project.services import ProjectService
+from photo_composition_designer.render.object_detector import ObjectDetector
 
 router = APIRouter()
 
@@ -247,12 +255,110 @@ def open_export_folder(
     return RedirectResponse(f"/projects/{project_id}/export?opened=1", status_code=303)
 
 
+def _background_export(
+    workspace_path: str,
+    anniversaries_path: Path | None,
+    object_detector: ObjectDetector | None,
+    project_id: int,
+    target: Path,
+    write_pdf: bool,
+    write_pages: bool,
+    image_format: str,
+    jpeg_quality: int,
+    dpi: int,
+    pdf_continuous: bool,
+    progress: ExportProgressTracker,
+    jobs: ExportJobRegistry,
+    job: ExportJob,
+    export_paths: set[Path],
+) -> None:
+    """Render one project on a daemon thread and publish its terminal outcome.
+
+    The thread opens its own workspace database so it does not depend on the
+    request-scoped connection (which is closed when the HTTP response is sent).
+    Progress is reported through the shared tracker while the render runs; the
+    outcome (``done`` with the result, or ``error`` with the message) is
+    published to both the tracker and the job registry so the browser can poll
+    it and refresh the result fragment.
+    """
+    database = WorkspaceDatabase(workspace_path)
+    try:
+        result = ProjectExporter(
+            database,
+            anniversaries_path=anniversaries_path,
+            object_detector=object_detector,
+        ).render_project(
+            project_id,
+            target,
+            write_pdf=write_pdf,
+            write_pages=write_pages,
+            image_format=image_format,
+            jpeg_quality=jpeg_quality,
+            dpi=dpi,
+            pdf_continuous=pdf_continuous,
+            progress=lambda completed, total: progress.update(project_id, completed, total),
+        )
+    except Exception as exc:  # noqa: BLE001 - thread has no caller to report to
+        progress.finish(project_id, status="error", error=str(exc))
+        jobs.finish(project_id, status="error", error=str(exc))
+        return
+    finally:
+        database.close()
+    export_paths.add(target.resolve())
+    progress.finish(project_id, status="done")
+    jobs.finish(project_id, status="done", result=result)
+
+
+def _job_response(
+    request: Request,
+    service: ProjectService,
+    settings: GuiSettings,
+    project_id: int,
+    job: ExportJob,
+    *,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Render the export result fragment (HTMX) or full page for one job."""
+    project = _get_project(service, project_id)
+    profile = profile_from_project(project)
+    context = _export_context(
+        settings,
+        project_id,
+        folder=job.folder,
+        result=job.result,
+        error=job.error,
+        profile=profile,
+        dpi=job.dpi,
+        jpeg_quality=job.jpeg_quality,
+    )
+    context["status"] = job.status
+    if request.headers.get("HX-Request") == "true":
+        return TEMPLATES.TemplateResponse(
+            request,
+            "partials/export_result.html",
+            {
+                "project": project,
+                "profile": profile,
+                "save_state": "Saved",
+                **context,
+            },
+            status_code=status_code,
+        )
+    return _export_page(
+        request,
+        service,
+        settings,
+        project_id,
+        context={**context},
+        status_code=status_code,
+    )
+
+
 @router.post("/projects/{project_id}/export", response_model=None)
 def run_export(
     request: Request,
     project_id: int,
     service: ProjectServiceDependency,
-    database: DatabaseDependency,
     settings: SettingsDependency,
     detector: ObjectDetectorDependency,
     folder: Annotated[str, Form()] = "",
@@ -262,13 +368,20 @@ def run_export(
     dpi: Annotated[str, Form()] = "",
     jpeg_quality: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
-    """Export project pages as JPG files and/or a PDF into the chosen folder."""
+    """Export project pages as JPG files and/or a PDF into the chosen folder.
+
+    Validation runs synchronously: invalid input returns a 400 with inline
+    errors before any thread is started. A valid export is rendered on a daemon
+    background thread and this response returns immediately with the running
+    state. One job per project: a second POST while a job is running returns
+    the running state instead of starting a duplicate render.
+    """
     project = _get_project(service, project_id)
     profile = profile_from_project(project)
     requested_dpi = dpi.strip()
     requested_quality = jpeg_quality.strip()
     progress = request.app.state.export_progress
-    progress_started = False
+    jobs = request.app.state.export_jobs
     try:
         write_jpg = bool(jpg)
         write_pdf = bool(pdf)
@@ -289,28 +402,7 @@ def run_export(
             effective_quality = profile.size.jpeg_quality
         requested_folder = folder.strip() or str(_default_export_folder(settings, project_id))
         target, relative_folder = _export_folder(settings, project_id, requested_folder)
-        progress.start(project_id)
-        progress_started = True
-        result = ProjectExporter(
-            database,
-            anniversaries_path=settings.anniversaries_path,
-            object_detector=detector,
-        ).render_project(
-            project_id,
-            target,
-            write_pdf=write_pdf,
-            write_pages=write_jpg,
-            image_format="JPEG",
-            jpeg_quality=effective_quality,
-            dpi=effective_dpi,
-            pdf_continuous=bool(pdf_continuous.strip()),
-            progress=lambda completed, total: progress.update(project_id, completed, total),
-        )
-        request.app.state.export_paths.add(target.resolve())
-        progress.finish(project_id, status="done")
     except (OSError, ValueError, ProjectError) as exc:
-        if progress_started:
-            progress.finish(project_id, status="error", error=str(exc))
         context = _export_context(
             settings,
             project_id,
@@ -330,28 +422,52 @@ def run_export(
             status_code=400,
         )
 
-    context = _export_context(
-        settings,
-        project_id,
+    job = ExportJob(
+        status="running",
         folder=relative_folder,
-        result=result,
-        profile=profile,
         dpi=str(effective_dpi),
         jpeg_quality=str(effective_quality),
     )
-    return _export_response(
-        request,
-        service,
-        settings,
-        project_id,
-        context,
-        profile=profile,
+    existing = jobs.start(project_id, job)
+    if existing is not None:
+        # A job is already running for this project: do not start a duplicate.
+        return _job_response(request, service, settings, project_id, existing, status_code=200)
+
+    progress.start(project_id)
+    thread = threading.Thread(
+        target=_background_export,
+        args=(
+            settings.workspace_path(),
+            settings.anniversaries_path,
+            detector,
+            project_id,
+            target,
+            write_pdf,
+            write_jpg,
+            "JPEG",
+            effective_quality,
+            effective_dpi,
+            bool(pdf_continuous.strip()),
+            progress,
+            jobs,
+            job,
+            request.app.state.export_paths,
+        ),
+        daemon=True,
+        name=f"export-{project_id}",
     )
+    job.thread = thread
+    thread.start()
+    return _job_response(request, service, settings, project_id, job, status_code=202)
 
 
 @router.get("/projects/{project_id}/export/progress")
 def export_progress(request: Request, project_id: int) -> JSONResponse:
-    """Return the current export progress for the browser indicator."""
+    """Return the current export progress for the browser indicator.
+
+    Reports ``running``/``done``/``error`` including the error message when a
+    background render failed.
+    """
     state = request.app.state.export_progress.get(project_id)
     return JSONResponse(
         {
@@ -362,6 +478,25 @@ def export_progress(request: Request, project_id: int) -> JSONResponse:
             "error": state.error,
         }
     )
+
+
+@router.get("/projects/{project_id}/export/result")
+def export_result(
+    request: Request,
+    project_id: int,
+    service: ProjectServiceDependency,
+    settings: SettingsDependency,
+) -> HTMLResponse:
+    """Return the export result fragment for the latest job of a project.
+
+    The browser refreshes this fragment once a background export reaches a
+    terminal state, so the rendered files or the error message stay visible.
+    With no job yet it renders the empty state.
+    """
+    job = request.app.state.export_jobs.get(project_id)
+    if job is None:
+        job = ExportJob()
+    return _job_response(request, service, settings, project_id, job)
 
 
 def _export_response(

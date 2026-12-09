@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -16,6 +18,7 @@ from photo_composition_designer.gui.app import create_app
 from photo_composition_designer.gui.routes import export as export_route
 from photo_composition_designer.gui.routes.export import _default_export_folder
 from photo_composition_designer.gui.settings import GuiSettings
+from photo_composition_designer.io.export import ExportResult
 from photo_composition_designer.project.distribution import DistributionService
 from photo_composition_designer.project.inventory import InventoryService
 from photo_composition_designer.project.models import LayoutSlot
@@ -24,6 +27,43 @@ from photo_composition_designer.project.repositories import (
     PageRepository,
 )
 from photo_composition_designer.project.services import ProjectService
+
+
+def _wait_for_terminal(client: TestClient, project_id: int, timeout: float = 10.0):
+    """Poll the progress endpoint until the export reaches a terminal state."""
+    deadline = time.time() + timeout
+    state: dict[str, object] = {}
+    while time.time() < deadline:
+        state = client.get(f"/projects/{project_id}/export/progress").json()
+        if state.get("status") in ("done", "error"):
+            return state
+        time.sleep(0.05)
+    raise AssertionError(f"export did not reach a terminal state, last={state!r}")
+
+
+def _result_fragment(client: TestClient, project_id: int) -> str:
+    """Return the rendered export result fragment text."""
+    response = client.get(f"/projects/{project_id}/export/result")
+    assert response.status_code == 200
+    return response.text
+
+
+class _BlockingExporter:
+    """Fake ProjectExporter whose render blocks until the test releases it."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.error: Exception | None = None
+
+    def render_project(self, *args, **kwargs):
+        self.calls += 1
+        self.started.set()
+        if self.error is not None:
+            raise self.error
+        self.release.wait()
+        return ExportResult(pages=2, rendered=[], pdf_path=None)
 
 
 @pytest.fixture()
@@ -149,9 +189,11 @@ def test_export_progress_endpoint_tracks_export(
         f"/projects/{project_id}/export",
         data={"folder": "progress", "jpg": "1", "pdf": "", "dpi": "100"},
     )
-    assert response.status_code == 200
+    # Validation is synchronous and the render is backgrounded: the POST
+    # returns immediately with the running state.
+    assert response.status_code == 202
 
-    done = client.get(f"/projects/{project_id}/export/progress").json()
+    done = _wait_for_terminal(client, project_id)
     assert done["status"] == "done"
     assert done["completed"] == done["total"] == 2
     assert done["percent"] == 100
@@ -166,12 +208,14 @@ def test_web_export_writes_ordered_pages_and_pdf(
         f"/projects/{project_id}/export",
         data={"folder": "run-one", "jpg": "1", "pdf": "1", "dpi": "100", "jpeg_quality": "90"},
     )
+    assert response.status_code == 202
 
-    assert response.status_code == 200
-    assert "Exported 2 of 2 page(s)" in response.text
-    assert "page_000.jpg" in response.text
-    assert "page_001.jpg" in response.text
-    assert "Download PDF" in response.text
+    _wait_for_terminal(client, project_id)
+    fragment = _result_fragment(client, project_id)
+    assert "Exported 2 of 2 page(s)" in fragment
+    assert "page_000.jpg" in fragment
+    assert "page_001.jpg" in fragment
+    assert "Download PDF" in fragment
 
     output_dir = gui_settings.export_dir() / "run-one"
     assert (output_dir / "page_000.jpg").is_file()
@@ -205,9 +249,12 @@ def test_web_export_pdf_only_writes_no_page_images(
         data={"folder": "pdf-only", "jpg": "", "pdf": "1", "jpeg_quality": "0"},
     )
 
-    assert response.status_code == 200
-    assert "Exported 2 of 2 page(s)" in response.text
-    assert "Download PDF" in response.text
+    assert response.status_code == 202
+
+    _wait_for_terminal(client, project_id)
+    fragment = _result_fragment(client, project_id)
+    assert "Exported 2 of 2 page(s)" in fragment
+    assert "Download PDF" in fragment
     output_dir = gui_settings.export_dir() / "pdf-only"
     assert list(output_dir.glob("page_*")) == []
     assert (output_dir / "output.pdf").read_bytes().startswith(b"%PDF-")
@@ -243,8 +290,11 @@ def test_web_export_continuous_pdf_order(
         },
     )
 
-    assert response.status_code == 200
-    assert "Download PDF" in response.text
+    assert response.status_code == 202
+
+    _wait_for_terminal(client, project_id)
+    fragment = _result_fragment(client, project_id)
+    assert "Download PDF" in fragment
     output_dir = gui_settings.export_dir() / "continuous"
     assert (output_dir / "output.pdf").read_bytes().startswith(b"%PDF-")
 
@@ -290,10 +340,13 @@ def test_web_export_reports_missing_assets(
         data={"folder": "missing", "jpg": "1", "pdf": ""},
     )
 
-    assert response.status_code == 200
-    assert "Warnings" in response.text
-    assert "p0.jpg is missing at" in response.text
-    assert "Exported 2 of 2 page(s)" in response.text
+    assert response.status_code == 202
+
+    _wait_for_terminal(client, project_id)
+    fragment = _result_fragment(client, project_id)
+    assert "Warnings" in fragment
+    assert "p0.jpg is missing at" in fragment
+    assert "Exported 2 of 2 page(s)" in fragment
 
 
 def test_web_export_rejects_traversal_and_accepts_absolute_destination(
@@ -314,8 +367,11 @@ def test_web_export_rejects_traversal_and_accepts_absolute_destination(
         f"/projects/{project_id}/export",
         data={"folder": str(tmp_path / "absolute"), "jpg": "1", "pdf": ""},
     )
-    assert response.status_code == 200
-    assert "Exported 2 of 2 page(s)" in response.text
+    assert response.status_code == 202
+
+    _wait_for_terminal(client, project_id)
+    fragment = _result_fragment(client, project_id)
+    assert "Exported 2 of 2 page(s)" in fragment
     assert (tmp_path / "absolute" / "page_000.jpg").is_file()
     download = client.get(
         f"/projects/{project_id}/export/files",
@@ -335,8 +391,9 @@ def test_export_uses_each_project_profile(
             f"/projects/{project_id}/export",
             data={"folder": folder, "jpg": "1", "pdf": ""},
         )
-        assert response.status_code == 200
-        assert "Exported 2 of 2 page(s)" in response.text
+        assert response.status_code == 202
+        _wait_for_terminal(client, project_id)
+        assert "Exported 2 of 2 page(s)" in _result_fragment(client, project_id)
 
     with Image.open(gui_settings.export_dir() / "first" / "page_000.jpg") as first_page:
         assert first_page.width == mm_to_px(100, 100)
@@ -393,8 +450,12 @@ def test_export_folder_link_opens_only_exported_folders(
         f"/projects/{project_id}/export",
         data={"folder": "opened", "jpg": "1", "pdf": "", "dpi": "100"},
     )
-    assert response.status_code == 200
-    assert f"/projects/{project_id}/export/folder?folder=opened" in response.text
+    assert response.status_code == 202
+
+    _wait_for_terminal(client, project_id)
+    assert f"/projects/{project_id}/export/folder?folder=opened" in _result_fragment(
+        client, project_id
+    )
 
     opened: list[Path] = []
     monkeypatch.setattr(
@@ -428,6 +489,7 @@ def test_export_folder_open_failure_returns_to_export_page(
         f"/projects/{project_id}/export",
         data={"folder": "opened", "jpg": "1", "pdf": "", "dpi": "100"},
     )
+    _wait_for_terminal(client, project_id)
     monkeypatch.setattr(export_route, "_open_in_file_manager", lambda path: False)
 
     response = client.get(
@@ -437,3 +499,112 @@ def test_export_folder_open_failure_returns_to_export_page(
 
     assert response.status_code == 303
     assert "open_error=" in response.headers["location"]
+
+
+def test_export_post_returns_before_slow_render_finishes(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+    exporter = _BlockingExporter()
+    monkeypatch.setattr(export_route, "ProjectExporter", lambda *args, **kwargs: exporter)
+
+    started = time.time()
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "slow", "jpg": "1", "pdf": "", "dpi": "100"},
+    )
+    # The POST returns immediately once validation passed; the render is still
+    # blocked in the background thread.
+    assert response.status_code == 202
+    assert time.time() - started < 2.0
+
+    state = client.get(f"/projects/{project_id}/export/progress").json()
+    assert state["status"] == "running"
+
+    exporter.release.set()
+    done = _wait_for_terminal(client, project_id)
+    assert done["status"] == "done"
+
+
+def test_export_polling_reaches_error_with_message(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+    exporter = _BlockingExporter()
+    exporter.error = ValueError("the render exploded")
+    monkeypatch.setattr(export_route, "ProjectExporter", lambda *args, **kwargs: exporter)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "boom", "jpg": "1", "pdf": "", "dpi": "100"},
+    )
+    assert response.status_code == 202
+
+    terminal = _wait_for_terminal(client, project_id)
+    assert terminal["status"] == "error"
+    assert "the render exploded" in terminal["error"]
+
+    fragment = _result_fragment(client, project_id)
+    assert "the render exploded" in fragment
+
+
+def test_export_duplicate_post_does_not_start_second_render(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+    exporter = _BlockingExporter()
+    monkeypatch.setattr(export_route, "ProjectExporter", lambda *args, **kwargs: exporter)
+
+    first = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "dup", "jpg": "1", "pdf": "", "dpi": "100"},
+    )
+    assert first.status_code == 202
+    exporter.started.wait(timeout=5.0)
+    assert exporter.started.is_set()
+
+    second = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "dup", "jpg": "1", "pdf": "", "dpi": "100"},
+    )
+    # The duplicate is not rendered: only the running state is returned.
+    assert second.status_code == 200
+    assert exporter.calls == 1
+
+    exporter.release.set()
+    _wait_for_terminal(client, project_id)
+    assert exporter.calls == 1
+
+
+def test_export_validation_still_synchronous_400(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+    exporter = _BlockingExporter()
+    monkeypatch.setattr(export_route, "ProjectExporter", lambda *args, **kwargs: exporter)
+
+    # Invalid input is rejected synchronously and never starts a render.
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "bad", "jpg": "", "pdf": ""},
+    )
+    assert response.status_code == 400
+    assert "Select at least one export format" in response.text
+    assert exporter.calls == 0
+
+    # Invalid input is rejected even while another job for the project runs.
+    client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "running", "jpg": "1", "pdf": "", "dpi": "100"},
+    )
+    exporter.started.wait(timeout=5.0)
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "bad", "jpg": "", "pdf": ""},
+    )
+    assert response.status_code == 400
+    assert "Select at least one export format" in response.text
+    assert exporter.calls == 1
+
+    exporter.release.set()
+    _wait_for_terminal(client, project_id)
