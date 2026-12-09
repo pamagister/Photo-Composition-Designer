@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,7 @@ from typer.testing import CliRunner
 
 import photo_composition_designer.launcher as launcher_entry
 from photo_composition_designer.cli.app import app as cli_app
+from photo_composition_designer.cli.commands import doctor as doctor_command
 from photo_composition_designer.cli.commands import gui as gui_command
 from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.gui.settings import GuiSettings
@@ -326,3 +328,50 @@ def test_doctor_reports_unsupported_schema(workspace: GuiSettings, tmp_path: Pat
 
     assert result.exit_code == 1
     assert "schema" in result.stdout.lower()
+
+
+def test_doctor_reports_undecodable_photo_file(workspace: GuiSettings, tmp_path: Path):
+    _, source = _seed_project(workspace, tmp_path)
+    (source / "p0.jpg").write_bytes(b"this is not a JPEG image")
+
+    report = doctor_command.collect(workspace)
+
+    assert report.errors == []
+    undecodable = [issue for issue in report.warnings if "undecodable" in issue.message]
+    assert len(undecodable) == 1
+    assert "1 undecodable photo file(s)" in undecodable[0].message
+    assert "p0.jpg" in undecodable[0].message
+    assert "missing photo file(s)" not in " ".join(issue.message for issue in report.issues)
+    assert doctor_command.run(workspace) == 0
+
+
+def test_doctor_reports_unreadable_active_source(workspace: GuiSettings, tmp_path: Path):
+    if os.getuid() == 0:
+        pytest.skip("os.access(R_OK) bypasses permissions for root")
+    _, source = _seed_project(workspace, tmp_path)
+    source.chmod(0o000)
+    try:
+        report = doctor_command.collect(workspace)
+        exit_code = doctor_command.run(workspace)
+    finally:
+        source.chmod(0o700)
+
+    assert exit_code == 1
+    unreadable = [issue for issue in report.errors if "is not readable" in issue.message]
+    assert len(unreadable) == 1
+    assert "active is not readable" in unreadable[0].message
+    assert str(source) in unreadable[0].message
+    messages = " ".join(issue.message for issue in report.issues)
+    assert "missing photo file(s)" not in messages
+    assert "undecodable" not in messages
+
+
+def test_doctor_accepts_healthy_jpeg_and_png_headers(workspace: GuiSettings, tmp_path: Path):
+    project_id, source = _seed_project(workspace, tmp_path)
+    _write_photo(source / "extra.png", (0, 80, 40))
+    assert _invoke("scan", str(project_id)).exit_code == 0
+
+    report = doctor_command.collect(workspace)
+
+    assert report.issues == []
+    assert doctor_command.run(workspace) == 0

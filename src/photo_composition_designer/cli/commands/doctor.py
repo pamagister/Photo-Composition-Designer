@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from PIL import Image
+
 from photo_composition_designer.core.output_profile import OutputProfile
 from photo_composition_designer.db.schema import SCHEMA_VERSION, WorkspaceDatabase, read_version
 from photo_composition_designer.gui.settings import GuiSettings
@@ -83,12 +85,27 @@ def _check_profiles(report: DoctorReport, projects) -> None:
             report.add(ERROR, f"project {project.id} has an invalid output profile: {exc}")
 
 
+def _has_decodable_header(path: Path) -> bool:
+    """Return whether Pillow can parse the image header without decoding pixels.
+
+    ``verify()`` checks the file header and format-specific integrity without
+    rasterising the image, so probing stays cheap even for large photos.
+    """
+    try:
+        with Image.open(path) as image:
+            image.verify()
+    except (Image.UnidentifiedImageError, OSError, ValueError):
+        return False
+    return True
+
+
 def _check_sources_and_photos(report: DoctorReport, connection, project) -> None:
-    """Report missing source roots, missing files and unavailable assignments."""
+    """Report missing/unreadable roots, missing/corrupt files and unavailable photos."""
     root_repository = SourceRootRepository(connection)
     roots = root_repository.list(project.id)
     roots_by_id = {root.id: root for root in roots}
     missing_roots: set[int] = set()
+    unreadable_roots: set[int] = set()
     for root in roots:
         path = Path(root.path).expanduser()
         if not path.is_dir():
@@ -99,18 +116,32 @@ def _check_sources_and_photos(report: DoctorReport, connection, project) -> None
                 f"project {project.id} source root {'active ' if root.active else ''}"
                 f"does not exist: {root.path}",
             )
+        elif not os.access(path, os.R_OK):
+            unreadable_roots.add(root.id)
+            level = ERROR if root.active else WARNING
+            report.add(
+                level,
+                f"project {project.id} source root {'active ' if root.active else ''}"
+                f"is not readable: {root.path}",
+            )
 
     photo_repository = PhotoRepository(connection)
     photos = photo_repository.list(project.id)
     photos_by_id = {photo.id: photo for photo in photos}
     missing_files = 0
     missing_examples: list[str] = []
+    undecodable_files = 0
+    undecodable_examples: list[str] = []
     unavailable = 0
     for photo in photos:
         if not photo.available:
             unavailable += 1
         root = roots_by_id.get(photo.source_root_id)
-        if root is None or photo.source_root_id in missing_roots:
+        if (
+            root is None
+            or photo.source_root_id in missing_roots
+            or photo.source_root_id in unreadable_roots
+        ):
             continue
         try:
             path = resolve_source_path(root.path, photo.relative_path)
@@ -125,12 +156,22 @@ def _check_sources_and_photos(report: DoctorReport, connection, project) -> None
             missing_files += 1
             if len(missing_examples) < 3:
                 missing_examples.append(f"{photo.filename} ({path})")
+        elif photo.available and not _has_decodable_header(path):
+            undecodable_files += 1
+            if len(undecodable_examples) < 3:
+                undecodable_examples.append(f"{photo.filename} ({path})")
 
     if missing_files:
         examples = ", ".join(missing_examples)
         report.add(
             WARNING,
             f"project {project.id} has {missing_files} missing photo file(s): {examples}",
+        )
+    if undecodable_files:
+        examples = ", ".join(undecodable_examples)
+        report.add(
+            WARNING,
+            f"project {project.id} has {undecodable_files} undecodable photo file(s): {examples}",
         )
     if unavailable:
         report.add(

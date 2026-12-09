@@ -113,12 +113,12 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 **Phase gate:** local checks green; push deferred to end.
 
-### Phase 5: Doctor decode checks — robustness/feature `[ ]`
+### Phase 5: Doctor decode checks — robustness/feature `[x]`
 
 **Objective:** Users learn about unreadable roots and corrupt photos from `doctor`, not mid-edit.
 
-- [-] P5-W01: Bounded per-project decode/readability reporting in `doctor.py` (≤3 examples, existing levels).
-- [ ] P5-W02: Tests: corrupt image and unreadable root fixtures; exit-code semantics unchanged.
+- [x] P5-W01: Bounded per-project decode/readability reporting in `doctor.py` (≤3 examples, existing levels).
+- [x] P5-W02: Tests: corrupt image and unreadable root fixtures; exit-code semantics unchanged.
 
 **Phase gate:** all phases committed locally; NO push (user instruction); issues #138–#142 left open with a summary comment (not pushed, CI not run remotely).
 
@@ -135,14 +135,15 @@ separate tooling decision), renderer/GUI rewrite (explicitly unnecessary).
 
 ## Progress / Handoff
 
-- **Mode:** autopilot — **local commits only, NO push (user instruction), no remote CI for post-P1 commits**
+- **Mode:** autopilot — **completed locally; NO push (user instruction), issues left open**
 - **Plan:** `docs/plans/2026-12-09-improvements-autopilot.md`
-- **Issues:** P1 #138 (pushed+CI green pre-cancel), P2 #139, P3 #140, P4 #141, P5 #142
-- **Completed:** P1 `d14658c`; P2 `b2e4ab2`+`70a0418`; P3 `b262ed3`; P4 local commit (preview retry endpoint+UI, Refs #141)
-- **Active:** P5-W01 `[-]` — doctor decode checks (`cli/commands/doctor.py` `_check_sources_and_photos` lines 86-150)
-- **Next:** final fast-suite run, final report (no push, issues left open; optionally comment summaries)
-- **Relevant files:** `cli/commands/doctor.py`, `io/media.py` (`resolve_source_path`), existing doctor tests (grep tests for doctor)
-- **Decisions:** no push at end; doctor checks bounded (≤3 examples/project), existing ERROR/WARNING + exit codes unchanged
-- **Blockers:** none
-- **Last verified:** P4: test_preview_assets 13 passed (main re-run); subagent fast suite 599 passed
-- **Context status:** clean — fresh subagent for P5
+- **Issues:** P1 #138 (pushed+CI green pre-cancel), P2 #139, P3 #140, P4 #141, P5 #142 — all have local commits; none pushed (except P1), none closed
+- **Completed:** P1 `d14658c`; P2 `b2e4ab2` + `70a0418` + format; P3 `b262ed3`; P4 `36d720b`; P5 doctor commit (Refs #142)
+- **Local-only commits ahead of origin/main (`d14658c`):** see `git log origin/main..HEAD`
+- **Active:** none — all 5 phases done
+- **Next:** user decides on push; on push, watch CI and close #139-#142 (created by this run) after green; #138 closeable too
+- **Relevant files:** `gui/routes/export.py`, `gui/preview_worker.py`, `db/schema.py` (thread-local connections), `render/object_detector.py` (detect lock), `gui/routes/project_preview.py` (retry), `cli/commands/doctor.py`
+- **Decisions:** existing detector disk cache sufficient for P3 (no duplicate cache); detector detect() serialized; startup cleanup synchronous; thread-local SQLite connections; doctor probe = PIL header verify()
+- **Blockers:** none. Known: slow/browser tests not run in final verification (fast suite only)
+- **Last verified:** 2026-12-09, `uv run pytest tests/ -m fast` → 602 passed (main run); ruff check clean + format clean after format commit
+- **Context status:** clean — all phases done, fresh subagent was used per phase
