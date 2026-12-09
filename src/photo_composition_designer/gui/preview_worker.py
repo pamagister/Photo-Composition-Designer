@@ -135,9 +135,11 @@ class PreviewWorker:
         self._started = False
         self._last_error: str | None = None
         self._job_errors: dict[PreviewJobKey, str] = {}
-        # Guard the periodic stale-preview cleanup so exactly one worker runs
-        # it at a time; other workers skip that cycle.
+        # Periodic stale-preview cleanup is shared by the whole pool: the
+        # guard protects the shared deadline so exactly one worker runs each
+        # cleanup cycle. The startup cleanup runs synchronously in start().
         self._cleanup_guard = threading.Lock()
+        self._next_cache_cleanup = 0.0
 
     def start(self) -> None:
         """Start the worker threads.
@@ -154,6 +156,15 @@ class PreviewWorker:
                 threading.Thread(target=self._run, daemon=True, name=f"preview-worker-{i}")
                 for i in range(self._worker_count)
             ]
+        # Run the startup cleanup synchronously, before any worker can take a
+        # job: with a pool, a worker running cleanup concurrently could delete
+        # previews that sibling workers have just rendered. Periodic cleanups
+        # afterwards use the shared deadline via _cleanup_due().
+        self._cleanup_stale_previews()
+        with self._cleanup_guard:
+            self._next_cache_cleanup = (
+                time.monotonic() + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
+            )
         for thread in self._threads:
             thread.start()
 
@@ -273,21 +284,26 @@ class PreviewWorker:
             return self._anniversaries_provider()
         return self._anniversaries_path
 
-    def _run(self) -> None:
-        next_cache_cleanup = 0.0
-        while True:
+    def _cleanup_due(self) -> bool:
+        """Atomically claim the next cleanup cycle for the whole pool.
+
+        The deadline is shared (not per-thread), so a late-starting worker
+        cannot re-run the startup cleanup after fresh previews were rendered.
+        """
+        with self._cleanup_guard:
             now = time.monotonic()
-            if now >= next_cache_cleanup:
-                # The cleanup is periodic and best-effort: exactly one worker
-                # runs it per cycle, the others skip that cycle.
-                if self._cleanup_guard.acquire(blocking=False):
-                    try:
-                        self._cleanup_stale_previews()
-                    finally:
-                        self._cleanup_guard.release()
-                next_cache_cleanup = time.monotonic() + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
+            if now < self._next_cache_cleanup:
+                return False
+            self._next_cache_cleanup = now + PREVIEW_CACHE_CLEANUP_INTERVAL_SECONDS
+            return True
+
+    def _run(self) -> None:
+        while True:
+            if self._cleanup_due():
+                self._cleanup_stale_previews()
             try:
-                item = self._queue.get(timeout=max(0.0, next_cache_cleanup - time.monotonic()))
+                timeout = max(0.0, self._next_cache_cleanup - time.monotonic())
+                item = self._queue.get(timeout=timeout)
             except queue.Empty:
                 continue
             _, _, job = item

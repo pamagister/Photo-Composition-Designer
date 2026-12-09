@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -259,24 +260,34 @@ def ensure_schema(connection: sqlite3.Connection) -> int:
 
 
 class WorkspaceDatabase:
-    """Own the SQLite connection for a local workspace database."""
+    """Own the SQLite connection(s) for a local workspace database.
+
+    Connections are thread-local: one shared connection used concurrently
+    from several threads interleaves statements and cursors and fails with
+    ``sqlite3.ProgrammingError`` (API misuse) under parallel preview renders.
+    Each thread lazily opens its own connection (schema ensured once per
+    thread); :meth:`close` closes the calling thread's connection.
+    """
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
-        self._connection: sqlite3.Connection | None = None
+        self._local = threading.local()
 
     def connect(self) -> sqlite3.Connection:
-        """Open the workspace database once and ensure its schema exists."""
-        if self._connection is None:
-            self._connection = connect(self.db_path)
-            ensure_schema(self._connection)
-        return self._connection
+        """Open this thread's connection once and ensure its schema exists."""
+        connection = getattr(self._local, "connection", None)
+        if connection is None:
+            connection = connect(self.db_path)
+            ensure_schema(connection)
+            self._local.connection = connection
+        return connection
 
     def close(self) -> None:
-        """Close the owned connection if it is open."""
-        if self._connection is not None:
-            self._connection.close()
-            self._connection = None
+        """Close this thread's connection if it is open."""
+        connection = getattr(self._local, "connection", None)
+        if connection is not None:
+            connection.close()
+            self._local.connection = None
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:

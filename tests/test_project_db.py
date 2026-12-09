@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from photo_composition_designer.db.schema import (
@@ -139,6 +141,46 @@ def test_transaction_rolls_back_on_error(tmp_path):
 
         count = database.connect().execute("SELECT COUNT(*) FROM projects").fetchone()[0]
         assert count == 0
+
+
+def test_connections_are_thread_local_and_safe_concurrently(tmp_path):
+    """Concurrent connects must not share one connection across threads.
+
+    Regression test: parallel preview renders sharing a single connection
+    failed with sqlite3 API-misuse errors and interleaved query results.
+    """
+    database = WorkspaceDatabase(tmp_path / "workspace.sqlite3")
+    database.connect()
+    barrier = threading.Barrier(4)
+    connection_ids: set[int] = set()
+    errors: list[Exception] = []
+
+    def worker(index: int) -> None:
+        try:
+            first = database.connect()
+            assert first is database.connect()
+            connection_ids.add(id(first))
+            barrier.wait(timeout=10)
+            for _ in range(20):
+                row = first.execute(
+                    "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+                ).fetchone()
+                assert int(row[0]) == SCHEMA_VERSION
+            database.close()
+            assert getattr(database._local, "connection", None) is None
+        except Exception as exc:  # noqa: BLE001 - collected and asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert len(connection_ids) == 4
+    assert database.connect() is database.connect()
+    database.close()
 
 
 def test_database_reopen_keeps_schema(tmp_path):

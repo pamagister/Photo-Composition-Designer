@@ -366,6 +366,9 @@ def test_multi_worker_runs_jobs_on_all_workers(tmp_path, monkeypatch):
         worker.stop()
         assert all(not thread.is_alive() for thread in worker._threads)
     finally:
+        # Always stop the pool so a failed assertion cannot leak worker
+        # threads into later tests.
+        worker.stop()
         database.close()
 
 
