@@ -1,0 +1,34 @@
+key: five_portrait_staggered_x
+version: 1
+name: "Five: portrait left, four staggered (x-split)"
+slots:
+  - key: portrait
+    x: 0.0
+    y: 0.0
+    width: 0.3
+    height: 1.0
+    crop_mode: cover
+  - key: top_left
+    x: 0.3
+    y: 0.0
+    width: 0.329
+    height: 0.55
+    crop_mode: cover
+  - key: top_right
+    x: 0.629
+    y: 0.0
+    width: 0.371
+    height: 0.55
+    crop_mode: cover
+  - key: bottom_left
+    x: 0.3
+    y: 0.55
+    width: 0.371
+    height: 0.45
+    crop_mode: cover
+  - key: bottom_right
+    x: 0.671
+    y: 0.55
+    width: 0.329
+    height: 0.45
+    crop_mode: cover

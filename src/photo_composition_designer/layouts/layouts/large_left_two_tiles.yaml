@@ -1,0 +1,22 @@
+key: large_left_two_tiles
+version: 1
+name: "Large photo with two tiles on the left"
+slots:
+  - key: tile_1
+    x: 0.0
+    y: 0.0
+    width: 0.3
+    height: 0.5
+    crop_mode: cover
+  - key: tile_2
+    x: 0.0
+    y: 0.5
+    width: 0.3
+    height: 0.5
+    crop_mode: cover
+  - key: main
+    x: 0.3
+    y: 0.0
+    width: 0.7
+    height: 1.0
+    crop_mode: cover

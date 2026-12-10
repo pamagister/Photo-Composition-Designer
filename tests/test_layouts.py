@@ -34,6 +34,9 @@ def test_catalogue_loads_curated_layouts() -> None:
         "large_right_four_tiles",
         "large_left_three_tiles",
         "large_right_three_tiles",
+        "large_left_two_tiles",
+        "wide_left_narrow_right",
+        "five_portrait_staggered_x",
         "tiles_3_rows_4col",
         "tiles_3_rows_5col",
         "tiles_3_rows_mixed",
@@ -55,6 +58,9 @@ def test_catalogue_loads_curated_layouts() -> None:
     assert len(catalogue["large_right_four_tiles"].slots) == 5
     assert len(catalogue["large_left_three_tiles"].slots) == 4
     assert len(catalogue["large_right_three_tiles"].slots) == 4
+    assert len(catalogue["large_left_two_tiles"].slots) == 3
+    assert len(catalogue["wide_left_narrow_right"].slots) == 2
+    assert len(catalogue["five_portrait_staggered_x"].slots) == 5
     assert len(catalogue["tiles_3_rows_4col"].slots) == 12
     assert len(catalogue["tiles_3_rows_5col"].slots) == 15
     assert len(catalogue["tiles_3_rows_mixed"].slots) == 12
@@ -259,3 +265,55 @@ def test_large_photo_three_tile_layouts_have_square_tiles() -> None:
             # Square on the 200x120 page used by the four-tile layouts:
             # 0.2 * 200 == (1/3) * 120.
             assert tile.width * 200 == pytest.approx(tile.height * 120, abs=0.01)
+
+
+def test_large_left_two_tiles_have_square_tiles() -> None:
+    """Two square tiles stack on the left, the large photo fills the right."""
+    catalogue = load_catalogue()
+    layout = catalogue["large_left_two_tiles"]
+    slots = {slot.key: slot for slot in layout.slots}
+    assert set(slots) == {"main", "tile_1", "tile_2"}
+
+    main = slots["main"]
+    assert (main.x, main.y, main.width, main.height) == (0.3, 0.0, 0.7, 1.0)
+
+    for tile_key, y in (("tile_1", 0.0), ("tile_2", 0.5)):
+        tile = slots[tile_key]
+        assert (tile.x, tile.y, tile.width, tile.height) == (0.0, y, 0.3, 0.5)
+        # Square on the 200x120 page used by the other large-* layouts:
+        # 0.3 * 200 == 0.5 * 120.
+        assert tile.width * 200 == pytest.approx(tile.height * 120)
+
+
+def test_wide_left_narrow_right_splits_width_65_35() -> None:
+    """Left image spans 65% of the width, right image the remaining 35%."""
+    catalogue = load_catalogue()
+    layout = catalogue["wide_left_narrow_right"]
+    slots = {slot.key: slot for slot in layout.slots}
+    assert set(slots) == {"left", "right"}
+
+    left = slots["left"]
+    assert (left.x, left.y, left.width, left.height) == (0.0, 0.0, 0.65, 1.0)
+    right = slots["right"]
+    assert (right.x, right.y, right.width, right.height) == (0.65, 0.0, 0.35, 1.0)
+
+
+def test_five_portrait_staggered_x_scales_four_staggered_x() -> None:
+    """Portrait spans the left 30%; the rest is four_staggered_x scaled to 70%."""
+    catalogue = load_catalogue()
+    layout = catalogue["five_portrait_staggered_x"]
+    slots = {slot.key: slot for slot in layout.slots}
+    staggered_keys = ("top_left", "top_right", "bottom_left", "bottom_right")
+    assert set(slots) == {"portrait", *staggered_keys}
+
+    portrait = slots["portrait"]
+    assert (portrait.x, portrait.y, portrait.width, portrait.height) == (0.0, 0.0, 0.3, 1.0)
+
+    original = {slot.key: slot for slot in catalogue["four_staggered_x"].slots}
+    for slot_key in staggered_keys:
+        slot = slots[slot_key]
+        source = original[slot_key]
+        assert slot.x == pytest.approx(0.3 + source.x * 0.7)
+        assert slot.width == pytest.approx(source.width * 0.7)
+        assert slot.y == source.y
+        assert slot.height == source.height
