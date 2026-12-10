@@ -98,6 +98,8 @@ def make_photo(
     *,
     relative_path: str = "photo.jpg",
     file_size: int = 123,
+    gps_lat: float | None = None,
+    gps_lon: float | None = None,
 ) -> PhotoAsset:
     """Insert one photo asset and return the stored row."""
     asset = PhotoAsset(
@@ -112,8 +114,8 @@ def make_photo(
         width=100,
         height=80,
         captured_at="2027-01-04T12:00:00",
-        gps_lat=None,
-        gps_lon=None,
+        gps_lat=gps_lat,
+        gps_lon=gps_lon,
         available=True,
         created_at=FIXED_NOW,
     )

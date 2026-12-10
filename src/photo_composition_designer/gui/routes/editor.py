@@ -14,11 +14,17 @@ from photo_composition_designer.gui.dependencies import ObjectDetectorDependency
 from photo_composition_designer.gui.routes.project_context import _canvas_response
 from photo_composition_designer.gui.templating import TEMPLATES
 from photo_composition_designer.project.editing import PageEditingService
+from photo_composition_designer.project.geocoding import (
+    DescriptionFromGpsService,
+    make_nominatim_geocoder,
+)
 from photo_composition_designer.project.photo_sort import normalize_sort_key, sort_photos
+from photo_composition_designer.project.rendering import profile_from_project
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
     PageRepository,
     PhotoRepository,
+    ProjectRepository,
 )
 from photo_composition_designer.project.services import ProjectService
 from photo_composition_designer.render.object_detector import ObjectDetector
@@ -379,6 +385,27 @@ def reset_layouts_to_auto(
         return _error(project_id, str(error))
     _render_project_previews(request, database, project_id)
     return RedirectResponse(f"/projects/{project_id}?layouts=1", status_code=303)
+
+
+@router.post("/projects/{project_id}/descriptions/generate-from-gps")
+def generate_descriptions_from_gps(
+    request: Request,
+    project_id: int,
+) -> RedirectResponse:
+    """Fill empty page descriptions from photo GPS data via reverse geocoding."""
+    database = _open_database(request)
+    project = ProjectRepository(database.connect()).get(project_id)
+    if project is None:
+        return _error(project_id, f"project {project_id} does not exist")
+    language = profile_from_project(project).calendar.language.split("_")[0].lower()
+    service = DescriptionFromGpsService(database, make_nominatim_geocoder(language))
+    try:
+        filled = service.fill_empty_descriptions(project_id)
+    except ProjectError as error:
+        return _error(project_id, str(error))
+    if filled:
+        _render_project_previews(request, database, project_id)
+    return RedirectResponse(f"/projects/{project_id}?descriptions={filled}", status_code=303)
 
 
 @router.post("/projects/{project_id}/pages/{page_id}/replace")

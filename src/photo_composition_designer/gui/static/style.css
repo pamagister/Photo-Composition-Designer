@@ -190,7 +190,8 @@ a:focus {
   border-top: 1px solid var(--border);
 }
 
-.nav-dropdown-menu .nav-dropdown-danger {
+.nav-dropdown-menu .nav-dropdown-danger,
+.nav-dropdown-menu .nav-dropdown-action {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -200,7 +201,6 @@ a:focus {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--danger);
   font: inherit;
   text-align: left;
   white-space: nowrap;
@@ -208,12 +208,27 @@ a:focus {
   appearance: none;
 }
 
+.nav-dropdown-menu .nav-dropdown-danger {
+  color: var(--danger);
+}
+
+.nav-dropdown-menu .nav-dropdown-action {
+  color: var(--text);
+}
+
 .nav-dropdown-menu .nav-dropdown-danger:hover,
 .nav-dropdown-menu .nav-dropdown-danger:focus {
   background: var(--surface-raised);
 }
 
-.nav-dropdown-danger svg {
+.nav-dropdown-menu .nav-dropdown-action:hover,
+.nav-dropdown-menu .nav-dropdown-action:focus {
+  background: var(--surface-raised);
+  color: var(--accent);
+}
+
+.nav-dropdown-danger svg,
+.nav-dropdown-action svg {
   flex: none;
   width: 18px;
   height: 18px;

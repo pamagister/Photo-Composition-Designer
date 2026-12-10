@@ -878,3 +878,32 @@ class AssignmentRepository:
             "DELETE FROM assignments WHERE project_id = ?", (project_id,)
         )
         return cursor.rowcount
+
+
+class GeocodeCacheRepository:
+    """Persistence for reverse-geocoded place labels, keyed by grid cell.
+
+    The cache is intentionally not project-scoped: a cell resolved for one
+    project is reused by every other project in the workspace.
+    """
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    def get(self, cell_lat: int, cell_lon: int) -> str | None:
+        """Return the cached label for a grid cell, if one exists."""
+        row = self._connection.execute(
+            "SELECT label FROM geocode_cache WHERE cell_lat = ? AND cell_lon = ?",
+            (cell_lat, cell_lon),
+        ).fetchone()
+        return str(row["label"]) if row is not None else None
+
+    def put(self, cell_lat: int, cell_lon: int, label: str) -> None:
+        """Store (or replace) the label for a grid cell."""
+        self._connection.execute(
+            "INSERT INTO geocode_cache(cell_lat, cell_lon, label, created_at) "
+            "VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(cell_lat, cell_lon) DO UPDATE SET "
+            "label = excluded.label, created_at = excluded.created_at",
+            (cell_lat, cell_lon, label, _now()),
+        )

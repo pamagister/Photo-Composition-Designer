@@ -279,6 +279,12 @@ def project_detail(
         notice = "Project assignments cleared."
     elif request.query_params.get("layouts") == "1":
         notice = "All pages reset to the Automatic layout."
+    elif request.query_params.get("descriptions") is not None:
+        filled = request.query_params.get("descriptions", "")
+        if filled.isdigit():
+            notice = f"{filled} empty page description(s) filled from GPS locations."
+        else:
+            notice = "Empty page descriptions generated from GPS locations."
     elif request.query_params.get("inserted") == "1":
         notice = "Calendar page inserted."
     elif request.query_params.get("deleted") == "1":

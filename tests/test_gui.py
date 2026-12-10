@@ -60,7 +60,7 @@ def test_health_and_index(client):
     assert response.json() == {
         "ok": True,
         "service": "photo-composition-designer",
-        "schema_version": 5,
+        "schema_version": 6,
     }
 
     response = client.get("/", follow_redirects=False)

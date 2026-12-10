@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 INITIAL_SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -205,6 +205,18 @@ MIGRATIONS: dict[int, str] = {
     WHERE page_index = 0;
     """,
     5: "ALTER TABLE pages ADD COLUMN center_description INTEGER;",
+    # Persistent reverse-geocoding cache shared by all projects. The key is
+    # the 0.01-degree grid cell (see project.geocoding.geocode_cell); storing
+    # only successful labels means lookup failures are retried on the next run.
+    6: """
+    CREATE TABLE IF NOT EXISTS geocode_cache (
+        cell_lat   INTEGER NOT NULL,
+        cell_lon   INTEGER NOT NULL,
+        label      TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(cell_lat, cell_lon)
+    );
+    """,
 }
 
 
