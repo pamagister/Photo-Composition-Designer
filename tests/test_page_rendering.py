@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops
 
 from photo_composition_designer.core.helpers import mm_to_px
@@ -203,9 +204,11 @@ def test_calendar_side_margin_moves_calendar_content():
     assert ImageChops.difference(strip_base, strip_inset).getbbox() is not None
 
 
-def _is_red(pixel: tuple[int, int, int]) -> bool:
-    """Return whether a pixel belongs to the red test photo."""
-    return pixel[0] > 200 and pixel[1] < 60 and pixel[2] < 60
+def _red_photo_bottom(image: Image.Image, *, ymax: int | None = None) -> int:
+    """Return the bottom-most row containing a red test-photo pixel."""
+    array = np.asarray(image)[:ymax]
+    red = (array[..., 0] > 200) & (array[..., 1] < 60) & (array[..., 2] < 60)
+    return int(np.flatnonzero(red.any(axis=1)).max())
 
 
 def test_description_renders_between_photo_and_calendar(tmp_path):
@@ -238,29 +241,18 @@ def test_description_renders_between_photo_and_calendar(tmp_path):
                 ),
             )
         )
-        calendar_ink_top = min(
-            y
-            for y in range(calendar_top, image.height - margin_bottom)
-            for x in range(image.width)
-            if calendar_only.getpixel((x, y)) != background
-        )
+        strip = np.asarray(calendar_only)[calendar_top : image.height - margin_bottom]
+        ink_rows = np.flatnonzero(np.any(strip != np.array(background), axis=2))
+        calendar_ink_top = calendar_top + int(ink_rows.min())
 
-        photo_bottom = max(
-            y
-            for y in range(calendar_top)
-            for x in range(image.width)
-            if _is_red(image.getpixel((x, y)))
-        )
-        description_y = [
-            y
-            for y in range(calendar_ink_top + 2)
-            for x in range(image.width)
-            if image.getpixel((x, y)) == (150, 150, 150)
-        ]
+        photo_bottom = _red_photo_bottom(image, ymax=calendar_top)
+        array = np.asarray(image)[: calendar_ink_top + 2]
+        grey = np.all(array == 150, axis=2)
+        description_rows = np.flatnonzero(grey.any(axis=1))
 
-        assert description_y
-        assert min(description_y) > photo_bottom
-        assert max(description_y) <= calendar_ink_top + 1
+        assert len(description_rows) > 0
+        assert int(description_rows.min()) > photo_bottom
+        assert int(description_rows.max()) <= calendar_ink_top + 1
     finally:
         database.close()
 
@@ -277,18 +269,8 @@ def test_description_space_is_reserved_when_text_is_empty(tmp_path):
         empty = PageComposer().render(render_input)
         filled = PageComposer().render(replace(render_input, description="Filled description"))
 
-        empty_photo_bottom = max(
-            y
-            for y in range(empty.height)
-            for x in range(empty.width)
-            if _is_red(empty.getpixel((x, y)))
-        )
-        filled_photo_bottom = max(
-            y
-            for y in range(filled.height)
-            for x in range(filled.width)
-            if _is_red(filled.getpixel((x, y)))
-        )
+        empty_photo_bottom = _red_photo_bottom(empty)
+        filled_photo_bottom = _red_photo_bottom(filled)
 
         assert empty_photo_bottom == filled_photo_bottom
     finally:

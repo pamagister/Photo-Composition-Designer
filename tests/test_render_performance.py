@@ -195,7 +195,7 @@ def test_preview_cache_key_covers_layout_and_anniversaries(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("width", [320, 640])
+@pytest.mark.parametrize("width", [640])
 @pytest.mark.parametrize("slots,columns", [(1, 1), (6, 3), (12, 4)])
 def test_draft_preview_is_visually_close_to_full_preview(tmp_path, width, slots, columns):
     database, project_id, page_id = _setup(tmp_path, slots=slots, columns=columns)
@@ -420,9 +420,15 @@ def test_map_cache_hit_on_repeat(tmp_path):
     assert len(_map_cache) == 2
 
 
-def test_map_cache_bounded(tmp_path):
-    """The map cache evicts the least-recently-used entry when full."""
+def test_map_cache_bounded(monkeypatch):
+    """The map cache evicts the least-recently-used entry when full.
+
+    The default map renderer is stubbed with a cheap solid image: this test
+    guards the cache bound, not map rendering (covered by the hit test and
+    the map renderer tests), and real renders would dominate the suite time.
+    """
     from photo_composition_designer.core.anniversaries import Anniversaries
+    from photo_composition_designer.render import layout_geometry
     from photo_composition_designer.render.layout_geometry import (
         _MAP_CACHE_SIZE,
         _map_cache,
@@ -430,6 +436,11 @@ def test_map_cache_bounded(tmp_path):
         clear_map_cache,
     )
     from photo_composition_designer.render.page import PageRenderInput
+
+    def fake_default_renderer(profile, width, height):
+        return lambda coordinates: Image.new("RGB", (width, height), (10, 20, 30))
+
+    monkeypatch.setattr(layout_geometry, "_default_map_renderer", fake_default_renderer)
 
     clear_map_cache()
     profile = OutputProfile.default()

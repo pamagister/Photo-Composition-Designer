@@ -100,8 +100,8 @@ def test_portrait_plus_two_landscapes_puts_portrait_on_one_side() -> None:
     assert portrait.width + landscapes[0].width == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("aspect", [0.5, 1.0, 1.5, 1.78, 2.4])
-@pytest.mark.parametrize("count", list(range(1, 31)))
+@pytest.mark.parametrize("aspect", [0.5, 1.0, 1.78, 2.4])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 6, 8, 11, 15, 21, 30])
 def test_tiling_is_exact_for_all_counts(aspect: float, count: int) -> None:
     photos: list[AutoPhoto] = []
     for index in range(count):

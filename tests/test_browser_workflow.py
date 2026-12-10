@@ -7,8 +7,10 @@ missing dependencies fail CI. Install the engines with:
     uv run playwright install chromium firefox
     uv run pytest tests/test_browser_workflow.py -m browser
 
-The tests cover both keyboard-accessible controls and HTML5 drag-and-drop in
-Chromium and Firefox.
+The tests cover both keyboard-accessible controls and HTML5 drag-and-drop.
+Every workflow runs in Chromium; the representative assign, drag-and-drop and
+keyboard workflows also run in Firefox, whose engine-specific behaviour is
+the only thing a second full pass would exercise.
 """
 
 from __future__ import annotations
@@ -177,9 +179,14 @@ def live_server(
         thread.join(timeout=10)
 
 
-@pytest.fixture(params=BROWSERS)
+@pytest.fixture(params=["chromium"])
 def browser_page(request):
-    """Yield a browser page; CI treats unavailable browser engines as failures."""
+    """Yield a browser page; CI treats unavailable browser engines as failures.
+
+    Defaults to Chromium for every workflow. Tests that also need Firefox
+    override the parameter with an indirect ``parametrize`` over
+    :data:`BROWSERS`.
+    """
     with sync_playwright() as playwright:
         try:
             browser = getattr(playwright, request.param).launch()
@@ -221,6 +228,7 @@ def _wait_for_page_previews(page, page_id: int) -> None:
     )
 
 
+@pytest.mark.parametrize("browser_page", BROWSERS, indirect=True)
 def test_assign_replace_move_and_remove(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]
@@ -324,6 +332,7 @@ def test_assign_selected_can_reuse_a_photo(live_server, browser_page):
     )
 
 
+@pytest.mark.parametrize("browser_page", BROWSERS, indirect=True)
 def test_dropzone_drag_assigns_replaces_and_swaps(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]
@@ -515,6 +524,7 @@ def test_selected_slot_shows_photo_metadata_instead_of_hint(live_server, browser
     expect(info).to_be_hidden()
 
 
+@pytest.mark.parametrize("browser_page", BROWSERS, indirect=True)
 def test_keyboard_crop_adjusts_focus_and_refreshes_preview(live_server, browser_page):
     page = browser_page
     photo_ids = live_server["photo_ids"]
