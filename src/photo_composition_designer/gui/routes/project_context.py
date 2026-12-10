@@ -7,6 +7,7 @@ the route handlers stay thin.
 
 from __future__ import annotations
 
+import sqlite3
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
@@ -21,12 +22,17 @@ from photo_composition_designer.gui.settings import GuiSettings
 from photo_composition_designer.gui.templating import TEMPLATES
 from photo_composition_designer.io.media import resolve_source_path
 from photo_composition_designer.layouts.loader import layout_choices
+from photo_composition_designer.project.distribution import selection_scores
 from photo_composition_designer.project.models import (
     PhotoAsset,
     ProjectAggregate,
     SourceRoot,
 )
-from photo_composition_designer.project.photo_sort import normalize_sort_key, sort_photos
+from photo_composition_designer.project.photo_sort import (
+    SORT_BEST,
+    normalize_sort_key,
+    sort_photos,
+)
 from photo_composition_designer.project.rendering import (
     ProjectRenderingService,
     collage_box_for_page,
@@ -46,6 +52,61 @@ from photo_composition_designer.render.layout_geometry import (
     slot_overlay_rectangles,
 )
 from photo_composition_designer.render.object_detector import ObjectDetector
+
+#: Cookie remembering the Photos strip sort selection across fragment refreshes.
+PHOTO_SORT_COOKIE = "pcd-photo-sort"
+
+
+def resolve_photo_sort(explicit: str | None, cookie_value: str | None) -> str:
+    """Return the effective photo sort: explicit value, else cookie, else date."""
+    return normalize_sort_key(explicit if explicit is not None else cookie_value)
+
+
+def sorted_project_photos(
+    connection: sqlite3.Connection,
+    project_id: int,
+    sort_key: str,
+    object_detector: ObjectDetector | None = None,
+) -> list[PhotoAsset]:
+    """Return the project inventory ordered by ``sort_key``.
+
+    For the ``best`` sort the scores are the distribution selection scores
+    computed over all available photos of the project (the batch the ``best``
+    distribution mode ranks), using the project's layout profile and the
+    configured object detector when available.
+    """
+    photos = PhotoRepository(connection).list(project_id)
+    normalized = normalize_sort_key(sort_key)
+    if normalized != SORT_BEST:
+        return sort_photos(photos, normalized)
+    project = ProjectRepository(connection).get(project_id)
+    profile = profile_from_project(project) if project is not None else OutputProfile.default()
+    available = [photo for photo in photos if photo.available]
+    scores = selection_scores(connection, available, profile, object_detector)
+    return sort_photos(photos, normalized, scores)
+
+
+def ordered_unused_photo_ids(
+    connection: sqlite3.Connection,
+    project_id: int,
+    sort_key: str,
+    object_detector: ObjectDetector | None = None,
+) -> list[int]:
+    """Return available, unused photo ids in the given strip sort order."""
+    used_photo_ids = {
+        assignment.photo_id
+        for assignment in AssignmentRepository(connection).list_by_project(project_id)
+    }
+    return [
+        photo.id
+        for photo in sorted_project_photos(connection, project_id, sort_key, object_detector)
+        if photo.available and photo.id not in used_photo_ids
+    ]
+
+
+def set_photo_sort_cookie(response: HTMLResponse, sort_key: str) -> None:
+    """Remember the current photo sort in a cookie on ``response``."""
+    response.set_cookie(PHOTO_SORT_COOKIE, normalize_sort_key(sort_key), path="/")
 
 
 def _load_project(
@@ -187,11 +248,12 @@ def _project_context(
     error: str = "",
     notice: str = "",
     settings: GuiSettings | None = None,
+    object_detector: ObjectDetector | None = None,
 ) -> dict[str, object]:
     """Build the template context for a project workspace page."""
     connection = database.connect()
     selected_sort = normalize_sort_key(photo_sort)
-    photos = sort_photos(PhotoRepository(connection).list(aggregate.project.id), selected_sort)
+    photos = sorted_project_photos(connection, aggregate.project.id, selected_sort, object_detector)
     assignments = AssignmentRepository(connection).list_by_project(aggregate.project.id)
     pages = aggregate.pages
     selected = (

@@ -639,6 +639,23 @@ def _set_capture_dates(project_id: int, captured: dict[str, str]) -> None:
         database.close()
 
 
+def _rewrite_as_sharp_large_photo(path: Path) -> None:
+    """Overwrite ``path`` with a large sharp checkerboard image.
+
+    The seeded photos are small solids, so this file wins the selection
+    score (resolution + sharpness) regardless of name, date or inventory id.
+    """
+    image = Image.new("RGB", (200, 150))
+    image.putdata(
+        [
+            (255, 255, 255) if (x + y) % 2 == 0 else (0, 0, 0)
+            for y in range(image.height)
+            for x in range(image.width)
+        ]
+    )
+    image.save(path)
+
+
 def _photo_id_by_name(project_id: int, filename: str) -> int:
     """Return the stored photo id for a file name in a project."""
     database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
@@ -695,3 +712,71 @@ def test_project_page_renders_sort_dropdown(editor_client, tmp_path):
     assert response.status_code == 200
     assert 'id="photo-sort"' in response.text
     assert '<option value="date" selected' in response.text
+    assert '<option value="best"' in response.text
+
+
+def test_unused_pool_sorts_by_best_selection_score(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+    _rewrite_as_sharp_large_photo(tmp_path / "source" / "photo_01.jpg")
+    # photo_00 is older in both name and date, so only the score puts
+    # photo_01 first.
+    _set_capture_dates(
+        project_id,
+        {"photo_00.jpg": "2027-01-01T12:00:00", "photo_01.jpg": "2027-01-02T12:00:00"},
+    )
+    best = _photo_id_by_name(project_id, "photo_01.jpg")
+    other = _photo_id_by_name(project_id, "photo_00.jpg")
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused?sort=best")
+
+    assert response.status_code == 200
+    assert '<option value="best" selected' in response.text
+    assert response.text.index(f'data-photo-id="{best}"') < response.text.index(
+        f'data-photo-id="{other}"'
+    )
+    assert response.cookies.get("pcd-photo-sort") == "best"
+
+
+def test_unused_pool_keeps_best_sort_from_cookie(editor_client, tmp_path):
+    project_id, page_id, _, _ = _seed_project(tmp_path)
+    _rewrite_as_sharp_large_photo(tmp_path / "source" / "photo_01.jpg")
+    _set_capture_dates(
+        project_id,
+        {"photo_00.jpg": "2027-01-01T12:00:00", "photo_01.jpg": "2027-01-02T12:00:00"},
+    )
+    best = _photo_id_by_name(project_id, "photo_01.jpg")
+    other = _photo_id_by_name(project_id, "photo_00.jpg")
+    editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused?sort=best")
+
+    response = editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused")
+
+    assert response.status_code == 200
+    assert '<option value="best" selected' in response.text
+    assert response.text.index(f'data-photo-id="{best}"') < response.text.index(
+        f'data-photo-id="{other}"'
+    )
+
+
+def test_populate_fills_slots_in_best_order(editor_client, tmp_path):
+    project_id, page_id, _photo_ids, slot_ids = _seed_project(tmp_path)
+    _rewrite_as_sharp_large_photo(tmp_path / "source" / "photo_01.jpg")
+    _set_capture_dates(
+        project_id,
+        {"photo_00.jpg": "2027-01-01T12:00:00", "photo_01.jpg": "2027-01-02T12:00:00"},
+    )
+    best = _photo_id_by_name(project_id, "photo_01.jpg")
+    other = _photo_id_by_name(project_id, "photo_00.jpg")
+    editor_client.get(f"/projects/{project_id}/pages/{page_id}/unused?sort=best")
+
+    response = editor_client.post(f"/projects/{project_id}/pages/{page_id}/populate")
+
+    assert response.status_code == 200
+    database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
+    try:
+        with database.connect() as connection:
+            assignments = AssignmentRepository(connection).list_by_page(page_id)
+    finally:
+        database.close()
+    by_slot = {assignment.slot_id: assignment.photo_id for assignment in assignments}
+    assert by_slot[slot_ids[0]] == best
+    assert by_slot[slot_ids[1]] == other

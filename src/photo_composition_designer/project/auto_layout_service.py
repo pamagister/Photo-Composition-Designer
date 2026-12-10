@@ -458,19 +458,24 @@ class AutomaticLayoutService:
         project_id: int,
         page_id: int,
         limit: int,
+        *,
+        photo_ids: list[int] | tuple[int, ...] | None = None,
     ) -> tuple[int, bool]:
         """Fill up to ``limit`` unused available photos into an automatic page.
 
         Selects up to ``limit`` available photos that are not assigned anywhere
         in the project (inventory ``relative_path`` order, the same order as
-        :meth:`populate`) and places them with the same logic as
-        :meth:`auto_add_many`: empty slots are filled first and a single reflow
-        happens when there are more photos than holes.
+        :meth:`populate`, unless ``photo_ids`` supplies an explicit candidate
+        order, which is honoured after filtering to available, unused photos)
+        and places them with the same logic as :meth:`auto_add_many`: empty
+        slots are filled first and a single reflow happens when there are more
+        photos than holes.
 
         Args:
             project_id: Project that owns the page.
             page_id: Page that uses the automatic layout.
             limit: Maximum number of photos to add (inclusive range 1-99).
+            photo_ids: Optional candidate ids in fill order.
 
         Returns:
             ``(added, regenerated)`` where ``added`` is the number of photos
@@ -498,11 +503,16 @@ class AutomaticLayoutService:
                 assignment.photo_id
                 for assignment in AssignmentRepository(connection).list_by_project(project_id)
             }
-            candidates = [
+            available_unused = [
                 photo.id
                 for photo in PhotoRepository(connection).list(project_id, available_only=True)
                 if photo.id not in used_photo_ids
-            ][:limit]
+            ]
+            if photo_ids is not None:
+                eligible = set(available_unused)
+                candidates = [photo_id for photo_id in photo_ids if photo_id in eligible][:limit]
+            else:
+                candidates = available_unused[:limit]
             if not candidates:
                 return 0, False
             return self._auto_add_many_in_transaction(

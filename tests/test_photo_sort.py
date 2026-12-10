@@ -6,6 +6,7 @@ from datetime import datetime
 
 from photo_composition_designer.project.models import PhotoAsset
 from photo_composition_designer.project.photo_sort import (
+    SORT_BEST,
     SORT_DATE,
     SORT_NAME,
     effective_timestamp,
@@ -20,10 +21,11 @@ def _photo(
     filename: str,
     captured_at: str | None = None,
     mtime: float | None = None,
+    photo_id: int = 0,
 ) -> PhotoAsset:
     """Build a minimal photo asset for ordering tests."""
     return PhotoAsset(
-        id=0,
+        id=photo_id,
         project_id=1,
         source_root_id=1,
         relative_path=filename,
@@ -123,3 +125,35 @@ def test_normalize_sort_key_defaults_to_date() -> None:
     assert normalize_sort_key("nonsense") == SORT_DATE
     assert normalize_sort_key("name") == SORT_NAME
     assert normalize_sort_key("date") == SORT_DATE
+    assert normalize_sort_key("best") == SORT_BEST
+
+
+def test_sort_photos_by_best_uses_scores_then_capture_date_then_id() -> None:
+    photos = [
+        _photo(filename="late.jpg", photo_id=1, captured_at="2027-01-03T00:00:00"),
+        _photo(filename="early.jpg", photo_id=2, captured_at="2027-01-01T00:00:00"),
+        _photo(filename="top.jpg", photo_id=3, captured_at="2027-01-04T00:00:00"),
+        _photo(filename="unscored.jpg", photo_id=4, captured_at="2026-01-01T00:00:00"),
+    ]
+    scores = {1: 0.5, 2: 0.5, 3: 0.9}
+
+    ordered = sort_photos(photos, SORT_BEST, scores)
+
+    assert [photo.filename for photo in ordered] == [
+        "top.jpg",
+        "early.jpg",
+        "late.jpg",
+        "unscored.jpg",
+    ]
+
+
+def test_sort_photos_by_best_without_scores_falls_back_to_capture_then_id() -> None:
+    photos = [
+        _photo(filename="b.jpg", photo_id=2, captured_at="2027-01-02T00:00:00"),
+        _photo(filename="a.jpg", photo_id=1, captured_at="2027-01-02T00:00:00"),
+        _photo(filename="c.jpg", photo_id=3),
+    ]
+
+    ordered = sort_photos(photos, SORT_BEST)
+
+    assert [photo.filename for photo in ordered] == ["a.jpg", "b.jpg", "c.jpg"]
