@@ -2,6 +2,7 @@
 
 {% block head %}
 <script src="/static/source-picker.js" defer></script>
+<script src="/static/page-size-preset.js" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -31,6 +32,34 @@
       </select>
     </div>
   </div>
+  <div class="form-row">
+    <div class="field">
+      <label for="page_size_preset">Page size preset</label>
+      <select id="page_size_preset" name="page_size_preset" data-page-size-preset>
+        {% for preset in page_size_presets %}
+        <option value="{{ preset.key }}" data-width="{{ preset.width }}"
+                data-height="{{ preset.height }}"
+                {% if form.page_size_preset | default('custom') == preset.key %}selected{% endif %}>
+          {{ preset.label }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="page_width">Width (mm)</label>
+      <input id="page_width" name="page_width" type="number" min="1" data-page-width
+             value="{{ form.page_width | default(216) }}">
+    </div>
+    <div class="field">
+      <label for="page_height">Height (mm)</label>
+      <input id="page_height" name="page_height" type="number" min="1" data-page-height
+             value="{{ form.page_height | default(154) }}">
+    </div>
+  </div>
+  <p class="muted">
+    Presets use the data format including 3 mm bleed on each side of the
+    finished size. Custom keeps width and height freely editable.
+  </p>
   <div class="field">
     <label for="source_path">Source directory (optional)</label>
     <input id="source_path" name="source_path" list="source-directories"

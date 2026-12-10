@@ -576,6 +576,73 @@ def test_export_duplicate_post_does_not_start_second_render(
     assert exporter.calls == 1
 
 
+def test_export_page_shows_color_mode_default_cmyk(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.get(f"/projects/{project_id}/export")
+
+    assert response.status_code == 200
+    assert 'name="color_mode"' in response.text
+    segment = response.text.split('value="CMYK"', 1)[1].split("</option>", 1)[0]
+    assert "selected" in segment
+    assert 'value="RGB"' in response.text
+
+
+def test_web_export_defaults_to_cmyk(client: TestClient, gui_settings: GuiSettings, tmp_path: Path):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "cmyk-default", "jpg": "1", "pdf": "1", "dpi": "100"},
+    )
+    assert response.status_code == 202
+    _wait_for_terminal(client, project_id)
+
+    output_dir = gui_settings.export_dir() / "cmyk-default"
+    with Image.open(output_dir / "page_000.jpg") as page:
+        assert page.mode == "CMYK"
+    assert b"/DeviceCMYK" in (output_dir / "output.pdf").read_bytes()
+
+
+def test_web_export_rgb_color_mode(client: TestClient, gui_settings: GuiSettings, tmp_path: Path):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={
+            "folder": "rgb-explicit",
+            "jpg": "1",
+            "pdf": "1",
+            "dpi": "100",
+            "color_mode": "RGB",
+        },
+    )
+    assert response.status_code == 202
+    _wait_for_terminal(client, project_id)
+
+    output_dir = gui_settings.export_dir() / "rgb-explicit"
+    with Image.open(output_dir / "page_000.jpg") as page:
+        assert page.mode == "RGB"
+    assert b"/DeviceRGB" in (output_dir / "output.pdf").read_bytes()
+
+
+def test_web_export_rejects_invalid_color_mode(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path
+):
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "bad-color", "jpg": "1", "pdf": "", "color_mode": "Lab"},
+    )
+
+    assert response.status_code == 400
+    assert "Color mode must be CMYK or RGB" in response.text
+    assert not (gui_settings.export_dir() / "bad-color").exists()
+
+
 def test_export_validation_still_synchronous_400(
     client: TestClient, gui_settings: GuiSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

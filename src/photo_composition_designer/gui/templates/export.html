@@ -22,10 +22,12 @@
     <div><dt>Page size</dt><dd>{{ profile.size.width }} x {{ profile.size.height }} mm</dd></div>
     <div><dt>DPI</dt><dd>{{ profile.size.dpi }}</dd></div>
     <div><dt>JPEG quality</dt><dd>{{ profile.size.jpeg_quality }}</dd></div>
+    <div><dt>Color mode</dt><dd>{{ color_mode }}</dd></div>
   </dl>
   <p class="muted">
     DPI and JPEG quality below are prefilled from this project's output profile and
-    can be overridden for this export. Change the defaults in
+    can be overridden for this export. The color mode defaults to CMYK for print
+    and can be switched to RGB here. Change the profile defaults in
     <a href="/projects/{{ project.id }}/settings">project settings</a>.
   </p>
 </div>
@@ -82,6 +84,13 @@
         <label for="export-quality">JPEG quality</label>
         <input id="export-quality" type="number" min="1" max="100"
                name="jpeg_quality" value="{{ jpeg_quality }}" required>
+      </div>
+      <div class="field export-quality-field">
+        <label for="export-color-mode">Color mode</label>
+        <select id="export-color-mode" name="color_mode">
+          <option value="CMYK" {% if color_mode == 'CMYK' %}selected{% endif %}>CMYK (print)</option>
+          <option value="RGB" {% if color_mode == 'RGB' %}selected{% endif %}>RGB</option>
+        </select>
       </div>
     </div>
     <button class="primary" id="export-submit" type="submit">Export pages</button>

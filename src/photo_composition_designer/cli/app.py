@@ -55,9 +55,14 @@ def render(
         Path | None, typer.Option(help="Output directory for rendered pages.")
     ] = None,
     pdf: Annotated[bool, typer.Option(help="Also write a combined PDF.")] = True,
+    color_mode: Annotated[
+        str, typer.Option(help="Color mode for the PDF: CMYK (default) or RGB.")
+    ] = "CMYK",
 ) -> None:
     """Render a project's pages to PNG and optionally PDF."""
-    raise typer.Exit(code=render_command.run(project_id, output_dir=output_dir, pdf=pdf))
+    raise typer.Exit(
+        code=render_command.run(project_id, output_dir=output_dir, pdf=pdf, color_mode=color_mode)
+    )
 
 
 @app.command()
@@ -66,9 +71,14 @@ def export(
     output_dir: Annotated[
         Path | None, typer.Option(help="Output directory for exported pages.")
     ] = None,
+    color_mode: Annotated[
+        str, typer.Option(help="Color mode for the PDF: CMYK (default) or RGB.")
+    ] = "CMYK",
 ) -> None:
     """Export a project as rendered pages and a PDF."""
-    raise typer.Exit(code=export_command.run(project_id, output_dir=output_dir))
+    raise typer.Exit(
+        code=export_command.run(project_id, output_dir=output_dir, color_mode=color_mode)
+    )
 
 
 @app.command()

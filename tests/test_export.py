@@ -10,7 +10,11 @@ from PIL import Image
 
 from photo_composition_designer.core.appdata import data_dir
 from photo_composition_designer.db.schema import WorkspaceDatabase
-from photo_composition_designer.io.export import ProjectExporter
+from photo_composition_designer.io.export import (
+    ProjectExporter,
+    convert_image_color_mode,
+    normalize_color_mode,
+)
 from photo_composition_designer.project.distribution import DistributionService
 from photo_composition_designer.project.editing import PageEditingService
 from photo_composition_designer.project.inventory import InventoryService
@@ -236,7 +240,7 @@ def test_render_project_continuous_pdf_reorders_pages(tmp_path, monkeypatch):
     exporter = ProjectExporter(database)
     captured: dict[str, list[str]] = {}
 
-    def fake_write_pdf(self, images, output_path, *, dpi):
+    def fake_write_pdf(self, images, output_path, *, dpi, color_mode="RGB"):
         captured["order"] = [Path(path).stem for path in images]
         return Path(output_path)
 
@@ -258,7 +262,7 @@ def test_render_project_default_pdf_keeps_project_order(tmp_path, monkeypatch):
     exporter = ProjectExporter(database)
     captured: dict[str, list[str]] = {}
 
-    def fake_write_pdf(self, images, output_path, *, dpi):
+    def fake_write_pdf(self, images, output_path, *, dpi, color_mode="RGB"):
         captured["order"] = [Path(path).stem for path in images]
         return Path(output_path)
 
@@ -272,3 +276,117 @@ def test_render_project_default_pdf_keeps_project_order(tmp_path, monkeypatch):
     )
 
     assert captured["order"] == ["page_000", "page_001", "page_002", "page_003"]
+
+
+def test_convert_image_reports_key_channel_for_neutrals():
+    white = convert_image_color_mode(Image.new("RGB", (1, 1), (255, 255, 255)), "CMYK")
+    assert white.mode == "CMYK"
+    assert white.getpixel((0, 0)) == (0, 0, 0, 0)
+
+    black = convert_image_color_mode(Image.new("RGB", (1, 1), (0, 0, 0)), "CMYK")
+    assert black.getpixel((0, 0)) == (0, 0, 0, 255)
+
+    gray = convert_image_color_mode(Image.new("RGB", (1, 1), (128, 128, 128)), "CMYK")
+    assert gray.getpixel((0, 0)) == (0, 0, 0, 127)
+
+    red = convert_image_color_mode(Image.new("RGB", (1, 1), (255, 0, 0)), "cmyk")
+    assert red.getpixel((0, 0)) == (0, 255, 255, 0)
+
+    rgb = convert_image_color_mode(Image.new("RGB", (1, 1), (10, 20, 30)), "RGB")
+    assert rgb.mode == "RGB"
+    assert rgb.getpixel((0, 0)) == (10, 20, 30)
+
+
+def test_normalize_color_mode_rejects_unknown_modes():
+    assert normalize_color_mode(" cmyk ") == "CMYK"
+    assert normalize_color_mode("rgb") == "RGB"
+    with pytest.raises(ValueError, match="CMYK or RGB"):
+        normalize_color_mode("Lab")
+
+
+def test_render_project_writes_cmyk_jpeg_pages(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    result = ProjectExporter(database).render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=False,
+        image_format="JPEG",
+        color_mode="CMYK",
+    )
+
+    assert result.color_mode == "CMYK"
+    with Image.open(result.rendered[0]) as page:
+        assert page.mode == "CMYK"
+
+
+def test_render_project_writes_rgb_jpeg_pages(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    result = ProjectExporter(database).render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=False,
+        image_format="JPEG",
+        color_mode="RGB",
+    )
+
+    assert result.color_mode == "RGB"
+    with Image.open(result.rendered[0]) as page:
+        assert page.mode == "RGB"
+
+
+def test_render_project_png_pages_stay_rgb_in_cmyk_mode(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    result = ProjectExporter(database).render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=True,
+        image_format="PNG",
+        color_mode="CMYK",
+    )
+
+    with Image.open(result.rendered[0]) as page:
+        assert page.mode == "RGB"
+    assert result.pdf_path is not None
+    assert b"/DeviceCMYK" in result.pdf_path.read_bytes()
+
+
+def test_render_project_writes_cmyk_pdf(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    result = ProjectExporter(database).render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=True,
+        write_pages=False,
+        color_mode="CMYK",
+    )
+
+    assert result.pdf_path is not None
+    assert b"/DeviceCMYK" in result.pdf_path.read_bytes()
+
+
+def test_render_project_writes_rgb_pdf(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    result = ProjectExporter(database).render_project(
+        project_id,
+        tmp_path / "out",
+        write_pdf=True,
+        write_pages=False,
+        color_mode="RGB",
+    )
+
+    assert result.pdf_path is not None
+    assert b"/DeviceRGB" in result.pdf_path.read_bytes()
+
+
+def test_render_project_rejects_unknown_color_mode(tmp_path, monkeypatch):
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+
+    with pytest.raises(ValueError, match="CMYK or RGB"):
+        ProjectExporter(database).render_project(
+            project_id, tmp_path / "out", write_pdf=False, color_mode="Lab"
+        )

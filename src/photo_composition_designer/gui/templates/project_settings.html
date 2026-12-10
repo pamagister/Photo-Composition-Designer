@@ -2,6 +2,7 @@
 
 {% block head %}
 <script src="/static/project-settings.js" defer></script>
+<script src="/static/page-size-preset.js" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -173,14 +174,30 @@
   <fieldset class="settings-group">
     <legend>Page size and output</legend>
     <div class="settings-grid">
+      <div class="field settings-wide">
+        <label for="size-preset">Page size preset</label>
+        <select id="size-preset" name="size.preset" data-page-size-preset>
+          {% for preset in page_size_presets %}
+          <option value="{{ preset.key }}" data-width="{{ preset.width }}"
+                  data-height="{{ preset.height }}"
+                  {% if values['size.preset'] == preset.key %}selected{% endif %}>
+            {{ preset.label }}
+          </option>
+          {% endfor %}
+        </select>
+        <p class="muted">
+          Presets use the data format including 3 mm bleed on each side of the
+          finished size. Custom keeps width and height freely editable.
+        </p>
+      </div>
       <div class="field">
         <label for="size-width">Width (mm)</label>
-        <input id="size-width" type="number" min="1" name="size.width"
+        <input id="size-width" type="number" min="1" name="size.width" data-page-width
                value="{{ values['size.width'] }}" required>
       </div>
       <div class="field">
         <label for="size-height">Height (mm)</label>
-        <input id="size-height" type="number" min="1" name="size.height"
+        <input id="size-height" type="number" min="1" name="size.height" data-page-height
                value="{{ values['size.height'] }}" required>
       </div>
       <div class="field">

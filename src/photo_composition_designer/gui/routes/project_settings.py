@@ -19,6 +19,12 @@ from photo_composition_designer.gui.dependencies import (
     ObjectDetectorDependency,
     ProjectServiceDependency,
 )
+from photo_composition_designer.gui.page_size_options import (
+    CUSTOM_PAGE_SIZE_PRESET,
+    page_size_preset_by_key,
+    page_size_preset_options,
+    preset_key_for_size,
+)
 from photo_composition_designer.gui.templating import TEMPLATES
 from photo_composition_designer.project.editing import PageEditingService
 from photo_composition_designer.project.rendering import profile_from_project
@@ -144,6 +150,13 @@ def _profile_from_form(form: Mapping[str, Any]) -> OutputProfile:
         value = form.get(name)
         _assign_field(payload, name, "" if value is None else str(value).strip())
     _assign_field(payload, "calendar.holiday_countries", _countries_from_form(form))
+    preset_key = str(form.get("size.preset") or CUSTOM_PAGE_SIZE_PRESET).strip()
+    preset = page_size_preset_by_key(preset_key)
+    if preset is None:
+        raise OutputProfileError(f"unknown page size preset: {preset_key}")
+    if not preset.is_custom:
+        _assign_field(payload, "size.width", preset.width)
+        _assign_field(payload, "size.height", preset.height)
     return OutputProfile.from_dict(payload)
 
 
@@ -191,6 +204,7 @@ def _values_from_profile(profile: OutputProfile) -> dict[str, Any]:
         "geo.map_size": profile.geo.map_size,
         "size.width": profile.size.width,
         "size.height": profile.size.height,
+        "size.preset": preset_key_for_size(profile.size.width, profile.size.height),
         "size.calendar_height": profile.size.calendar_height,
         "size.dpi": profile.size.dpi,
         "size.jpeg_quality": profile.size.jpeg_quality,
@@ -218,6 +232,7 @@ def _values_from_form(form: Mapping[str, Any]) -> dict[str, Any]:
         }
     )
     values["calendar.holiday_countries"] = _countries_from_form(form)
+    values["size.preset"] = str(form.get("size.preset") or CUSTOM_PAGE_SIZE_PRESET)
     values.update(
         {
             "project.name": str(form.get("project.name", "")),
@@ -322,6 +337,7 @@ def _settings_response(
             "profile": profile,
             "values": form_values,
             "language_options": calendar_language_options(),
+            "page_size_presets": page_size_preset_options(),
             "selected_country": selected_country,
             "selected_holiday_countries": selected_holiday_countries,
             "source_states": source_states,

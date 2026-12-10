@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Annotated
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from photo_composition_designer.core.errors import ProjectError
+from photo_composition_designer.core.output_profile import OutputProfile, OutputProfileError
 from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.gui.dependencies import (
     DatabaseDependency,
@@ -18,6 +20,11 @@ from photo_composition_designer.gui.dependencies import (
     ObjectDetectorDependency,
     ProjectServiceDependency,
     SettingsDependency,
+)
+from photo_composition_designer.gui.page_size_options import (
+    CUSTOM_PAGE_SIZE_PRESET,
+    page_size_preset_by_key,
+    page_size_preset_options,
 )
 from photo_composition_designer.gui.routes.project_context import (
     PHOTO_SORT_COOKIE,
@@ -152,20 +159,54 @@ def list_projects(
     )
 
 
-@router.get("/projects/new", response_class=HTMLResponse)
-def new_project_form(request: Request) -> HTMLResponse:
-    """Show the new-project form."""
+def _new_project_response(
+    request: Request,
+    form: dict,
+    *,
+    error: str = "",
+    status_code: int = 200,
+) -> HTMLResponse:
+    """Render the new-project form."""
     return TEMPLATES.TemplateResponse(
         request,
         "new_project.html",
         {
             "page_title": "New project",
             "save_state": "Unsaved",
-            "error": "",
-            "form": {},
+            "error": error,
+            "form": form,
             "catalogue": layout_choices(),
+            "page_size_presets": page_size_preset_options(),
         },
+        status_code=status_code,
     )
+
+
+def _resolve_page_size(preset_key: str, width_raw: str, height_raw: str) -> tuple[int, int]:
+    """Return the data-format width/height for a new project form submission."""
+    key = (preset_key or CUSTOM_PAGE_SIZE_PRESET).strip() or CUSTOM_PAGE_SIZE_PRESET
+    preset = page_size_preset_by_key(key)
+    if preset is None:
+        raise ValueError(f"unknown page size preset: {key}")
+    if not preset.is_custom:
+        return preset.width, preset.height
+    defaults = OutputProfile.default().size
+    try:
+        width = int(width_raw.strip()) if width_raw.strip() else defaults.width
+        height = int(height_raw.strip()) if height_raw.strip() else defaults.height
+    except ValueError as exc:
+        raise ValueError("page width and height must be whole millimetres") from exc
+    try:
+        size = OutputProfile.from_dict({"size": {"width": width, "height": height}}).size
+    except OutputProfileError as exc:
+        raise ValueError(str(exc)) from exc
+    return size.width, size.height
+
+
+@router.get("/projects/new", response_class=HTMLResponse)
+def new_project_form(request: Request) -> HTMLResponse:
+    """Show the new-project form."""
+    return _new_project_response(request, {})
 
 
 @router.post("/projects", response_model=None)
@@ -179,6 +220,9 @@ def create_project(
     start_date: Annotated[str, Form()],
     layout_key: Annotated[str, Form()] = "",
     source_path: Annotated[str, Form()] = "",
+    page_size_preset: Annotated[str, Form()] = CUSTOM_PAGE_SIZE_PRESET,
+    page_width: Annotated[str, Form()] = "",
+    page_height: Annotated[str, Form()] = "",
 ) -> HTMLResponse | RedirectResponse:
     """Create a project with explicit weekly pages, optional layout and source."""
     form = {
@@ -187,40 +231,30 @@ def create_project(
         "start_date": start_date,
         "layout_key": layout_key,
         "source_path": source_path,
+        "page_size_preset": page_size_preset,
+        "page_width": page_width,
+        "page_height": page_height,
     }
     catalogue = layout_choices()
     if layout_key and layout_key not in catalogue:
-        return TEMPLATES.TemplateResponse(
-            request,
-            "new_project.html",
-            {
-                "page_title": "New project",
-                "save_state": "Unsaved",
-                "error": f"unknown layout: {layout_key}",
-                "form": form,
-                "catalogue": catalogue,
-            },
-            status_code=400,
+        return _new_project_response(
+            request, form, error=f"unknown layout: {layout_key}", status_code=400
         )
     try:
+        width, height = _resolve_page_size(page_size_preset, page_width, page_height)
+        default_profile = OutputProfile.default()
+        profile = replace(
+            default_profile,
+            size=replace(default_profile.size, width=width, height=height),
+        )
         project = service.create_project(
             name=name,
             page_count=page_count,
             start_date=date.fromisoformat(start_date),
+            output_profile=profile.to_dict(),
         )
     except (ValueError, ProjectError) as exc:
-        return TEMPLATES.TemplateResponse(
-            request,
-            "new_project.html",
-            {
-                "page_title": "New project",
-                "save_state": "Unsaved",
-                "error": str(exc),
-                "form": form,
-                "catalogue": catalogue,
-            },
-            status_code=400,
-        )
+        return _new_project_response(request, form, error=str(exc), status_code=400)
 
     if layout_key:
         _assign_layout_to_all_pages(database, project.id, layout_key)

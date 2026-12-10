@@ -815,3 +815,148 @@ def test_settings_page_keeps_legacy_holiday_values_visible(
     assert response.status_code == 200
     assert "SN (current)" in response.text
     assert "BY (current)" in response.text
+
+
+def test_settings_page_shows_page_size_presets(client: TestClient):
+    project_id = _create_project(client)
+
+    response = client.get(f"/projects/{project_id}/settings")
+
+    assert response.status_code == 200
+    assert 'name="size.preset"' in response.text
+    assert 'value="custom"' in response.text
+    assert 'value="din-a5-landscape" data-width="216"' in response.text
+    assert 'data-height="154"' in response.text
+    assert 'value="din-a4-landscape" data-width="303"' in response.text
+    assert 'value="din-long-landscape" data-width="216"' in response.text
+    assert 'value="square-148" data-width="154"' in response.text
+    assert 'value="square-210" data-width="216"' in response.text
+    assert 'value="din-a5-portrait" data-width="154"' in response.text
+    # The default project size is the DIN A5 landscape data format.
+    segment = response.text.split('value="din-a5-landscape"', 1)[1].split("</option>", 1)[0]
+    assert "selected" in segment
+
+
+def test_settings_save_applies_page_size_preset(client: TestClient, gui_settings: GuiSettings):
+    project_id = _create_project(client)
+
+    response = client.post(
+        f"/projects/{project_id}/settings",
+        data=_settings_form(**{"size.preset": "square-210"}),
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    project, _ = _project_state(gui_settings, project_id)
+    profile = OutputProfile.from_dict(project.output_profile)
+    assert (profile.size.width, profile.size.height) == (216, 216)
+
+
+def test_settings_save_custom_page_size_stays_free(client: TestClient, gui_settings: GuiSettings):
+    project_id = _create_project(client)
+
+    response = client.post(
+        f"/projects/{project_id}/settings",
+        data=_settings_form(**{"size.preset": "custom", "size.width": "200", "size.height": "100"}),
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    project, _ = _project_state(gui_settings, project_id)
+    profile = OutputProfile.from_dict(project.output_profile)
+    assert (profile.size.width, profile.size.height) == (200, 100)
+
+
+def test_settings_reject_unknown_page_size_preset(client: TestClient, gui_settings: GuiSettings):
+    project_id = _create_project(client)
+    before_project, _ = _project_state(gui_settings, project_id)
+
+    response = client.post(
+        f"/projects/{project_id}/settings",
+        data=_settings_form(**{"size.preset": "a3"}),
+    )
+
+    assert response.status_code == 400
+    assert "unknown page size preset: a3" in response.text
+    after_project, _ = _project_state(gui_settings, project_id)
+    assert after_project.output_profile == before_project.output_profile
+
+
+def test_new_project_form_shows_page_size_presets_default_custom(client: TestClient):
+    response = client.get("/projects/new")
+
+    assert response.status_code == 200
+    assert 'name="page_size_preset"' in response.text
+    assert 'name="page_width"' in response.text
+    assert 'value="216"' in response.text
+    assert 'name="page_height"' in response.text
+    assert 'value="154"' in response.text
+    assert 'value="din-a4-landscape" data-width="303"' in response.text
+    # Custom is preselected, so the free width/height stay in charge.
+    segment = response.text.split('value="custom"', 1)[1].split("</option>", 1)[0]
+    assert "selected" in segment
+
+
+def test_create_project_applies_page_size_preset(client: TestClient, gui_settings: GuiSettings):
+    response = client.post(
+        "/projects",
+        data={
+            "name": "A4 Calendar",
+            "page_count": "2",
+            "start_date": "2027-01-04",
+            "page_size_preset": "din-a4-landscape",
+            "page_width": "216",
+            "page_height": "154",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    project_id = int(urlsplit(response.headers["location"]).path.split("/")[-1])
+    project, _ = _project_state(gui_settings, project_id)
+    profile = OutputProfile.from_dict(project.output_profile)
+    assert (profile.size.width, profile.size.height) == (303, 216)
+
+
+def test_create_project_custom_page_size(client: TestClient, gui_settings: GuiSettings):
+    response = client.post(
+        "/projects",
+        data={
+            "name": "Custom Calendar",
+            "page_count": "2",
+            "start_date": "2027-01-04",
+            "page_size_preset": "custom",
+            "page_width": "200",
+            "page_height": "100",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    project_id = int(urlsplit(response.headers["location"]).path.split("/")[-1])
+    project, _ = _project_state(gui_settings, project_id)
+    profile = OutputProfile.from_dict(project.output_profile)
+    assert (profile.size.width, profile.size.height) == (200, 100)
+
+
+def test_create_project_rejects_unknown_page_size_preset(
+    client: TestClient, gui_settings: GuiSettings
+):
+    with _database(gui_settings).connect() as connection:
+        before = ProjectRepository(connection).list()
+
+    response = client.post(
+        "/projects",
+        data={
+            "name": "Bogus Calendar",
+            "page_count": "2",
+            "start_date": "2027-01-04",
+            "page_size_preset": "a3",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "unknown page size preset: a3" in response.text
+    with _database(gui_settings).connect() as connection:
+        after = ProjectRepository(connection).list()
+    assert [project.id for project in after] == [project.id for project in before]
