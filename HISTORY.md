@@ -4,6 +4,86 @@ Changelog
 
 (unreleased)
 ------------
+- Fix(calendar): show Easter Sunday and Whit Sunday for DE holidays Refs
+  #149. [Paul Magister]
+
+  python-holidays only carries Easter Sunday and Whit Sunday under
+  the Brandenburg subdivision, although both are public holidays in
+  all German states. For country DE, merge the BB Sunday entries into
+  the combined holidays so both days are labelled in the calendar
+  strip for every subdivision and the nationwide set.
+- Fix(export): render at overridden DPI instead of only stamping it Refs
+  #148. [Paul Magister]
+
+  The local DPI field on the Export photos page only changed the
+  JPEG/PDF resolution metadata while pages were still rendered at the
+  project profile DPI, halving the physical page size at 600 DPI.
+  Render inputs now get the effective export DPI (mirroring the draft
+  preview profile pattern), for both render_project and render_page.
+
+  Also keep the DPI field enabled and submitted for PDF-only exports:
+  export.js disabled every quality field when JPG was unchecked, so a
+  PDF-only export silently fell back to the profile DPI. Only JPEG
+  quality is now tied to the JPG checkbox.
+- Revert "feat(gui): add Best photo sort using distribution score and
+  respect it when filling slots Refs #146" [Paul Magister]
+
+  This reverts commit 34fafdb3a99d0f1ba08438cc20156a29d02aba96.
+- Feat(gui): add desk-calendar page-size presets and CMYK export option.
+  [Paul Magister]
+- Test(tests): cut suite runtime by removing near-duplicate cases Refs
+  #147. [Paul Magister]
+
+  Full suite 379.9s -> 187.5s (-51%), fast suite 98.8s -> 68.0s (-31%), 795 -> 662 tests. Browser flows run in Chromium with Firefox kept for three representative workflows; map-cache bound test stubs the real renderer; tiling/draft-preview parametrizations reduced to diverse representatives; page-rendering pixel scans vectorized with numpy. Coverage of affected modules unchanged (2361/7528 lines before and after).
+- Feat(gui): add Best photo sort using distribution score and respect it
+  when filling slots Refs #146. [Paul Magister]
+- Feat(layouts): add two-tile, 65/35 and portrait-staggered layouts Refs
+  #145. [Paul Magister]
+- Feat(gui): fill empty page descriptions from GPS coordinates Refs
+  #144. [Paul Magister]
+
+  Add an Extras menu action that derives place labels (city, region, country) from the GPS coordinates of a page's assigned photos using geopy/Nominatim and writes them into still-empty page descriptions.
+
+  Lookups are cached in the new geocode_cache table (schema migration v6, additive CREATE TABLE only), keyed by 0.01-degree grid cell and shared across projects, so repeat runs make no network calls and respect Nominatim's 1 req/s policy (1.1 s throttle, 3 attempts with backoff, ported from fs-tool). Only successful labels are cached; failures are retried next run. Existing descriptions are never overwritten.
+- Fix(tests): make unreadable-source doctor test work on Windows Refs
+  #142. [Paul Magister]
+
+  os.getuid does not exist on Windows and chmod(0) does not make a directory unreadable there (ACLs govern access). Guard getuid with hasattr and, on Windows, deny os.access(R_OK) for the seeded source root at the boundary doctor checks; POSIX keeps the real chmod behaviour.
+- Fix(editor): unblock pan axes with uncropped area and accelerate rapid
+  taps Refs #143. [Paul Magister]
+
+  Compute the crop target ratio from the collage box (the geometry the renderer crops against) instead of the full page, so arrow-key panning at 1x zoom is allowed along axes that still have uncropped source area. Rapid repeated arrow taps in one direction now collect into progressively larger steps, flushed on a 120 ms throttle instead of a debounce that only fired after a pause.
+- Feat(doctor): report unreadable roots and undecodable photos Refs
+  #142. [Paul Magister]
+
+  Header-only PIL verify() probe per present photo (WARNING, <=3 examples, mirroring missing files); unreadable roots ERROR/WARNING mirroring missing roots and skipped for photo checks. Existing messages, levels and exit codes unchanged.
+- Style(preview): apply ruff formatting to preview worker. [Paul
+  Magister]
+- Feat(preview): add retry affordance for failed page previews Refs
+  #141. [Paul Magister]
+
+  POST preview/retry re-submits at priority 0 (JSON contract mirroring preview-status); editor shows a retry button on error status and resumes polling. Unknown page/project returns the sibling 404 shape and submits nothing.
+- Test(detector): prove detection cache reuse across geometries and
+  sessions Refs #140. [Paul Magister]
+
+  Existing fingerprint disk cache already persists across sessions and is geometry-independent (detect always receives the full photo): no duplicate cache built. Adds tests for reuse, re-detection after file change, and corrupt-entry-as-miss.
+- Fix(db): thread-local connections for parallel preview renders Refs
+  #139. [Paul Magister]
+
+  Worker pool exposed a shared-singleton connection race (sqlite API misuse, interleaved results). Connections are now thread-local; startup preview cleanup runs synchronously in start() before workers take jobs; multi-worker test stops its pool in finally.
+- Feat(preview): drain preview queue with a small worker pool Refs #139.
+  [Paul Magister]
+
+  worker_count threads share one priority queue with coalescing preserved; ObjectDetector.detect is serialized (backend not thread-safe, mutates shared caches) while crop/compose stays parallel. Lifecycle hardening: idempotent start, safe stop-before-start, restart support.
+- Feat(export): run project export as background job Refs #138. [Paul
+  Magister]
+
+  POST validates synchronously, renders on a daemon thread with a per-project duplicate guard, and the UI polls progress to a terminal state before refreshing the result fragment. Fixes a DB-connection leak on the error path found in review.
+
+
+2.1.3 (2026-12-09)
+------------------
+- Docs: Update HISTORY.md for release 2.1.3. [Paul Magister]
 - Ci(release): build macOS artifact on tags and manual dispatch Refs
   #137. [Paul Magister]
 - Feat(gui): show selected photo metadata in preview line Refs #136.
