@@ -68,6 +68,14 @@ photo_composition_designer = [
     "gui/templates/*.html",
     "gui/templates/partials/*.html",
     "gui/static/*",
+    "*.ini",
+    "res/maps/*/*.shp",
+    "res/maps/*/*.shx",
+    "res/maps/*/*.dbf",
+    "res/maps/*/*.prj",
+    "res/maps/*/*.cpg",
+    "res/maps/*/*.VERSION.txt",
+    "res/maps/*/*.README.html",
 ]
 
 [tool.setuptools_scm]

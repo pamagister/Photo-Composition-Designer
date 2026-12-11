@@ -48,7 +48,7 @@ SOFTWARE.
 
 - License: Public domain
 - Source: https://www.naturalearthdata.com/about/terms-of-use/
-- Files: `res/maps/`
+- Files: `src/photo_composition_designer/res/maps/`
 
 Natural Earth raster and vector map data are in the public domain. They may be used, modified and redistributed without permission.
 

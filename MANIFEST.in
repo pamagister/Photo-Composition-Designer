@@ -1,2 +1,6 @@
 include LICENSE
 include THIRD_PARTY_NOTICES.md
+graft src/photo_composition_designer/res
+include src/photo_composition_designer/anniversaries.ini
+include src/photo_composition_designer/locations_en.ini
+include src/photo_composition_designer/locations_de.ini

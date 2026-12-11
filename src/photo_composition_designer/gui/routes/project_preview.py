@@ -136,7 +136,8 @@ def preview_status(
     Returns JSON ``{"status": "ready"|"refreshing"|"error", "revision": N}``.
     If the preview file exists, the status is ``ready``. Otherwise a
     background job is enqueued and the status is ``refreshing``. If the
-    worker recorded an error for this exact job, the status is ``error``.
+    worker recorded an error for this exact job, the status is ``error``
+    and no new job is submitted (the retry endpoint resubmits explicitly).
     """
     rendering = ProjectRenderingService(
         database,
@@ -166,15 +167,27 @@ def preview_status(
 
     worker = getattr(request.app.state, "preview_worker", None)
     if worker is not None:
-        worker.submit(project_id, page_id, max_width=max_width, priority=0)
         error = getattr(worker, "error_for", None)
-        job_error = (
-            error(project_id, page_id, max_width=max_width)
-            if callable(error)
-            else worker.last_error
-        )
+
+        def _job_error() -> str | None:
+            if callable(error):
+                return error(project_id, page_id, max_width=max_width)
+            return worker.last_error
+
+        # A recorded failure must be reported, not cleared: submit() discards
+        # the previous error, so checking only after submit (or re-submitting
+        # on every poll) would loop on "refreshing" forever when rendering
+        # keeps failing. The explicit retry endpoint resubmits instead.
+        job_error = _job_error()
         if job_error is not None:
             return JSONResponse({"status": "error", "revision": revision, "error": job_error})
+        worker.submit(project_id, page_id, max_width=max_width, priority=0)
+        # The synchronous worker renders (and may fail) inline during submit.
+        job_error = _job_error()
+        if job_error is not None:
+            return JSONResponse({"status": "error", "revision": revision, "error": job_error})
+        if path.is_file():
+            return JSONResponse({"status": "ready", "revision": revision})
     return JSONResponse({"status": "refreshing", "revision": revision})
 
 

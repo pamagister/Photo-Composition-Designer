@@ -90,10 +90,10 @@ endif
 
 # Gemeinsame PyInstaller-Optionen
 COMMON_PYI_OPTS = \
-	--add-data "anniversaries.ini$(PYI_DATA_SEP)." \
-	--add-data "locations_en.ini$(PYI_DATA_SEP)." \
-	--add-data "locations_de.ini$(PYI_DATA_SEP)." \
-	--add-data "res/maps$(PYI_DATA_SEP)res/maps" \
+	--add-data "src/photo_composition_designer/anniversaries.ini$(PYI_DATA_SEP)." \
+	--add-data "src/photo_composition_designer/locations_en.ini$(PYI_DATA_SEP)." \
+	--add-data "src/photo_composition_designer/locations_de.ini$(PYI_DATA_SEP)." \
+	--add-data "src/photo_composition_designer/res/maps$(PYI_DATA_SEP)res/maps" \
 	--add-data "LICENSE$(PYI_DATA_SEP)." \
 	--add-data "THIRD_PARTY_NOTICES.md$(PYI_DATA_SEP)." \
 	--add-data "docs$(PYI_DATA_SEP)docs" \
@@ -122,14 +122,14 @@ COMMON_PYI_OPTS = \
 prepare-release:
 	rm -rf $(RELEASE_DIR)
 	mkdir -p $(RELEASE_DIR)
-	cp anniversaries.ini $(RELEASE_DIR)/
-	cp locations_en.ini $(RELEASE_DIR)/
-	cp locations_de.ini $(RELEASE_DIR)/
+	cp src/photo_composition_designer/anniversaries.ini $(RELEASE_DIR)/
+	cp src/photo_composition_designer/locations_en.ini $(RELEASE_DIR)/
+	cp src/photo_composition_designer/locations_de.ini $(RELEASE_DIR)/
 	cp README.md $(RELEASE_DIR)/
 	cp LICENSE $(RELEASE_DIR)/
 	cp THIRD_PARTY_NOTICES.md $(RELEASE_DIR)/
 	mkdir -p $(RELEASE_DIR)/res
-	cp -R res/maps $(RELEASE_DIR)/res/
+	cp -R src/photo_composition_designer/res/maps $(RELEASE_DIR)/res/
 	cp -R docs $(RELEASE_DIR)/
 	cp -R images $(RELEASE_DIR)/
 

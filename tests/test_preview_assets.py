@@ -307,6 +307,31 @@ def test_preview_status_reports_only_the_failed_job(tmp_path, monkeypatch):
     assert other.json()["status"] in ("ready", "refreshing")
 
 
+def test_preview_status_reports_recorded_error_without_resubmitting(tmp_path, monkeypatch):
+    """A recorded render failure stays visible instead of looping on refreshing.
+
+    Regression: preview-status submitted on every poll, and submit() clears
+    the previous job error, so a permanently failing render (e.g. a missing
+    map shapefile in a broken install) was reported as "refreshing" forever.
+    """
+    monkeypatch.setenv("PCD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PCD_CACHE_DIR", str(tmp_path / "cache"))
+    client = TestClient(create_app(GuiSettings(), sync_preview_worker=True))
+    project_id, page_id = _seed(tmp_path)
+
+    worker = client.app.state.preview_worker
+    worker._job_errors[(project_id, page_id, 200, "preview")] = "missing shapefile"
+
+    for _ in range(2):
+        status = client.get(
+            f"/projects/{project_id}/pages/{page_id}/preview-status",
+            params={"max_width": 200},
+        )
+        assert status.status_code == 200
+        assert status.json()["status"] == "error"
+        assert status.json()["error"] == "missing shapefile"
+
+
 def test_preview_status_returns_refreshing_or_ready_when_file_absent(tmp_path, monkeypatch):
     """The status endpoint returns 'refreshing' (or 'ready' with sync worker)
     when the file is absent."""

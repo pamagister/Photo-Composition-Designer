@@ -33,6 +33,13 @@ class GeoPlotter:
             "ne_50m_rivers_lake_centerlines_scale_rank.shp"
         )
 
+        for shapefile in (countries_shp, lakes_shp):
+            if not Path(shapefile).is_file():
+                raise FileNotFoundError(
+                    f"bundled map shapefile missing: {shapefile} "
+                    "(reinstall photo-composition-designer so its package data is present)"
+                )
+
         self.shapefile_path = countries_shp
         self.minimalExtension = minimalExtension
         self.size = size
