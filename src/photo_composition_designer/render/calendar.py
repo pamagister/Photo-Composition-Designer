@@ -453,6 +453,25 @@ class CalendarRenderer:
             except Exception as e:
                 logging.warning(f"Unable to load holiday subdivision {sub}: {e}")
 
+        # python-holidays only carries Easter Sunday and Whit Sunday under
+        # the Brandenburg (BB) subdivision, although both are public holidays
+        # in all German states. Merge BB's Sunday entries so both days are
+        # labelled for every DE subdivision (and the nationwide set).
+        if country.upper() == "DE":
+            try:
+                if lang_code:
+                    sunday_holidays = holidays.country_holidays(
+                        country, years=years, subdiv="BB", language=lang_code
+                    )
+                else:
+                    sunday_holidays = holidays.country_holidays(country, years=years, subdiv="BB")
+            except Exception as e:
+                logging.warning(f"Unable to load Brandenburg Sunday holidays: {e}")
+            else:
+                for day, name in sunday_holidays.items():
+                    if day.weekday() == 6:
+                        combined[day] = name
+
         return combined
 
 

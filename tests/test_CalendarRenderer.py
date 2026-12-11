@@ -96,6 +96,38 @@ def test_holidays_localization_and_subdivision():
     assert "Buß" in name_buss or "Buss" in name_buss or "Bettag" in name_buss
 
 
+def test_get_combined_holidays_includes_german_easter_and_whit_sundays():
+    """DE includes Easter/Whit Sunday for all subdivisions, not only BB (#149)."""
+    from datetime import date
+
+    expected = {
+        date(2025, 4, 20): "Ostersonntag",
+        date(2025, 6, 8): "Pfingstsonntag",
+        date(2026, 4, 5): "Ostersonntag",
+        date(2026, 5, 24): "Pfingstsonntag",
+    }
+    for subdivs in ([], ["SN"], ["BY"]):
+        combined = CalendarRenderer.get_combined_holidays(2025, "DE", subdivs, language="de_DE")
+        for day, name in expected.items():
+            assert combined.get(day) == name, f"{subdivs} {day}"
+
+
+def test_sunday_holiday_is_labelled_in_day_render_info():
+    """A Sunday holiday gets its name as label, like weekday holidays (#149)."""
+    from datetime import datetime
+
+    config = ConfigParameterManager(persist_last_used=False)
+    cg = CalendarRenderer.from_config(config)
+    cg.localHolidays = CalendarRenderer.get_combined_holidays(2025, "DE", ["SN"], language="de_DE")
+
+    easter_sunday = cg._get_day_render_info(datetime(2025, 4, 20))
+    assert easter_sunday.date.weekday() == 6
+    assert easter_sunday.label is not None and "Ostersonntag" in easter_sunday.label
+
+    whit_sunday = cg._get_day_render_info(datetime(2025, 6, 8))
+    assert whit_sunday.label == "Pfingstsonntag"
+
+
 def test_get_month_name():
     """Verify month names (full and abbreviated) for English and German locales.
 
