@@ -11,20 +11,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from photo_composition_designer.core.errors import ProjectError
 from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.gui.dependencies import ObjectDetectorDependency
-from photo_composition_designer.gui.routes.project_context import (
-    PHOTO_SORT_COOKIE,
-    _canvas_response,
-    ordered_unused_photo_ids,
-    resolve_photo_sort,
-    set_photo_sort_cookie,
-    sorted_project_photos,
-)
+from photo_composition_designer.gui.routes.project_context import _canvas_response
 from photo_composition_designer.gui.templating import TEMPLATES
 from photo_composition_designer.project.editing import PageEditingService
 from photo_composition_designer.project.geocoding import (
     DescriptionFromGpsService,
     make_nominatim_geocoder,
 )
+from photo_composition_designer.project.photo_sort import normalize_sort_key, sort_photos
 from photo_composition_designer.project.rendering import profile_from_project
 from photo_composition_designer.project.repositories import (
     AssignmentRepository,
@@ -117,16 +111,12 @@ def populate_page(
     request: Request,
     project_id: int,
     page_id: int,
-    detector: ObjectDetectorDependency,
-    sort: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
-    """Fill empty slots with the first unused photos of the current sorting."""
+    """Fill empty slots with unused photos in inventory order."""
     database = _open_database(request)
     editing = PageEditingService(database)
-    effective_sort = resolve_photo_sort(sort, request.cookies.get(PHOTO_SORT_COOKIE))
-    ordered_ids = ordered_unused_photo_ids(database.connect(), project_id, effective_sort, detector)
     try:
-        assigned = editing.populate(project_id, page_id, photo_ids=ordered_ids)
+        assigned = editing.populate(project_id, page_id)
     except ProjectError as error:
         return _error(project_id, str(error))
     if assigned:
@@ -236,23 +226,17 @@ def auto_fill_unused_photos(
     page_id: int,
     detector: ObjectDetectorDependency,
     limit: Annotated[int, Form()] = 5,
-    sort: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Fill empty auto slots with up to ``limit`` unused available photos.
 
-    Photos are taken from the start of the current sorting, empty slots are
-    filled first and the layout reflows once when more photos are added than
-    there are holes.
+    Photos are taken in inventory order, empty slots are filled first and the
+    layout reflows once when more photos are added than there are holes.
     """
     database = _open_database(request)
     editing = PageEditingService(database, object_detector=detector)
-    effective_sort = resolve_photo_sort(sort, request.cookies.get(PHOTO_SORT_COOKIE))
-    ordered_ids = ordered_unused_photo_ids(database.connect(), project_id, effective_sort, detector)
     had_unused_photos = _has_unused_photos(database, project_id)
     try:
-        added, regenerated = editing.auto_fill_unused(
-            project_id, page_id, limit, photo_ids=ordered_ids
-        )
+        added, regenerated = editing.auto_fill_unused(project_id, page_id, limit)
     except ProjectError as error:
         return _error(project_id, str(error))
     if had_unused_photos and not _has_unused_photos(database, project_id):
@@ -591,9 +575,8 @@ def unused_pool_fragment(
     request: Request,
     project_id: int,
     page_id: int,
-    detector: ObjectDetectorDependency,
     filter: str = "unused",
-    sort: str | None = None,
+    sort: str = "date",
 ) -> HTMLResponse:
     """Return the filterable, sortable project photo strip."""
     database = _open_database(request)
@@ -601,8 +584,8 @@ def unused_pool_fragment(
     page = PageRepository(connection).get(page_id)
     if page is None or page.project_id != project_id:
         raise HTTPException(404, "page not found")
-    selected_sort = resolve_photo_sort(sort, request.cookies.get(PHOTO_SORT_COOKIE))
-    photos = sorted_project_photos(connection, project_id, selected_sort, detector)
+    selected_sort = normalize_sort_key(sort)
+    photos = sort_photos(PhotoRepository(connection).list(project_id), selected_sort)
     usage_counts = Counter(
         assignment.photo_id
         for assignment in AssignmentRepository(connection).list_by_project(project_id)
@@ -621,7 +604,4 @@ def unused_pool_fragment(
         "photo_filter": selected_filter,
         "photo_sort": selected_sort,
     }
-    response = TEMPLATES.TemplateResponse(request, "partials/unused_pool.html", context)
-    if sort is not None:
-        set_photo_sort_cookie(response, selected_sort)
-    return response
+    return TEMPLATES.TemplateResponse(request, "partials/unused_pool.html", context)

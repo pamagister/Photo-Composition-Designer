@@ -27,7 +27,6 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -148,44 +147,6 @@ class ProposalSummary:
         }
 
 
-def selection_scores(
-    connection: sqlite3.Connection,
-    photos: list[PhotoAsset],
-    profile: OutputProfile,
-    object_detector: ObjectDetector | None,
-) -> dict[int, float]:
-    """Return the distribution selection score for each photo in ``photos``.
-
-    This is the single scoring implementation shared by the ``best``
-    distribution mode and the photo strip's "Best" sort: image quality
-    (:class:`QualityScorer`) multiplied by detection importance
-    (:class:`ImportanceScorer`, neutral ``1.0`` without a detector). The
-    quality component is normalised within the given batch, so callers pass
-    every available photo of the project to obtain the same ranking the
-    ``best`` mode computes. Photos whose file cannot be resolved receive the
-    neutral defaults, exactly as in :meth:`DistributionService._rank_and_select`.
-    """
-    roots = SourceRootRepository(connection).get_many([photo.source_root_id for photo in photos])
-    paths: dict[int, Path] = {}
-    for photo in photos:
-        root = roots.get(photo.source_root_id)
-        if root is None:
-            continue
-        try:
-            path = resolve_source_path(root.path, photo.relative_path)
-        except ValueError:
-            continue
-        if path.is_file():
-            paths[photo.id] = path
-    quality = QualityScorer().score_all(paths)
-    scorer = ImportanceScorer(object_detector, profile.layout.image_score_factor)
-    selection = SelectionScorer(quality)
-    return {
-        photo.id: selection.score(photo.id, scorer.importance_for(photo, paths.get(photo.id)))
-        for photo in photos
-    }
-
-
 class DistributionService:
     """Build and apply distribution proposals for a project."""
 
@@ -269,6 +230,32 @@ class DistributionService:
                     value = None
             captured[photo_id] = value
         return captured
+
+    def _photo_paths(self, connection, photo_ids: list[int]) -> dict[int, Path]:
+        """Resolve the on-disk path for each photo id that can be read."""
+        photo_repo = PhotoRepository(connection)
+        roots = SourceRootRepository(connection).get_many(
+            [
+                photo.source_root_id
+                for photo in (photo_repo.get(photo_id) for photo_id in photo_ids)
+                if photo is not None
+            ]
+        )
+        paths: dict[int, Path] = {}
+        for photo_id in photo_ids:
+            photo = photo_repo.get(photo_id)
+            if photo is None:
+                continue
+            root = roots.get(photo.source_root_id)
+            if root is None:
+                continue
+            try:
+                path = resolve_source_path(root.path, photo.relative_path)
+            except ValueError:
+                continue
+            if path.is_file():
+                paths[photo_id] = path
+        return paths
 
     def propose(
         self,
@@ -584,18 +571,18 @@ class DistributionService:
         photos_by_id: dict[int, PhotoAsset],
     ) -> tuple[list[int], list[int]]:
         """Rank photos by selection score and split them into kept and rest."""
-        scores = selection_scores(
-            connection,
-            [photos_by_id[photo_id] for photo_id in available],
-            profile,
-            object_detector,
-        )
+        paths = self._photo_paths(connection, available)
+        quality = QualityScorer().score_all(paths)
+        scorer = ImportanceScorer(object_detector, profile.layout.image_score_factor)
+        selection = SelectionScorer(quality)
 
         captured = self._photo_capture_dates(connection, available)
         ranked = sorted(
             available,
             key=lambda photo_id: (
-                -scores[photo_id],
+                -selection.score(
+                    photo_id, scorer.importance_for(photos_by_id[photo_id], paths.get(photo_id))
+                ),
                 captured[photo_id] or datetime.max,
                 photo_id,
             ),

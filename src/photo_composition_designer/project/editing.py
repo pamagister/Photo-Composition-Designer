@@ -83,21 +83,12 @@ class PageEditingService:
             )
             PageRepository(connection).increment_revision(page_id)
 
-    def populate(
-        self,
-        project_id: int,
-        page_id: int,
-        *,
-        photo_ids: list[int] | tuple[int, ...] | None = None,
-    ) -> int:
+    def populate(self, project_id: int, page_id: int) -> int:
         """Assign unused available photos to the page's empty slots.
 
         Slots are filled in layout order with photos that are available and not
-        assigned anywhere in the project, in inventory (``relative_path``) order
-        unless ``photo_ids`` supplies an explicit candidate order (for example
-        the photo strip's current sorting), which is then honoured after
-        filtering to available, unused photos. Occupied slots are left
-        untouched. Returns the number of photos assigned.
+        assigned anywhere in the project, in inventory (``relative_path``) order.
+        Occupied slots are left untouched. Returns the number of photos assigned.
         """
         with self._database.transaction() as connection:
             page, layout = self._page_and_layout(connection, page_id)
@@ -115,16 +106,11 @@ class PageEditingService:
             used_photo_ids = {
                 assignment.photo_id for assignment in assignments.list_by_project(project_id)
             }
-            available = PhotoRepository(connection).list(project_id, available_only=True)
-            if photo_ids is not None:
-                by_id = {photo.id: photo for photo in available}
-                candidates = [
-                    by_id[photo_id]
-                    for photo_id in photo_ids
-                    if photo_id in by_id and photo_id not in used_photo_ids
-                ]
-            else:
-                candidates = [photo for photo in available if photo.id not in used_photo_ids]
+            candidates = [
+                photo
+                for photo in PhotoRepository(connection).list(project_id, available_only=True)
+                if photo.id not in used_photo_ids
+            ]
             pairs = list(zip(empty_slots, candidates, strict=False))
             for slot, photo in pairs:
                 assignments.assign(
@@ -329,13 +315,9 @@ class PageEditingService:
         project_id: int,
         page_id: int,
         limit: int,
-        *,
-        photo_ids: list[int] | tuple[int, ...] | None = None,
     ) -> tuple[int, bool]:
         """Fill an automatic page with unused photos."""
-        return self._automatic_layout.auto_fill_unused(
-            project_id, page_id, limit, photo_ids=photo_ids
-        )
+        return self._automatic_layout.auto_fill_unused(project_id, page_id, limit)
 
     def uses_auto_layout(self, project_id: int, page_id: int) -> bool:
         """Return whether a page currently uses an automatic layout."""

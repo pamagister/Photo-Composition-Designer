@@ -21,14 +21,11 @@
               hx-include="#photo-filter"
               hx-target="#unused-area"
               hx-swap="innerHTML">
-        <option value="date" {% if photo_sort == 'date' %}selected{% endif %}>
+        <option value="date" {% if photo_sort != 'name' %}selected{% endif %}>
           Date
         </option>
         <option value="name" {% if photo_sort == 'name' %}selected{% endif %}>
           File name
-        </option>
-        <option value="best" {% if photo_sort == 'best' %}selected{% endif %}>
-          Best
         </option>
       </select>
     </div>

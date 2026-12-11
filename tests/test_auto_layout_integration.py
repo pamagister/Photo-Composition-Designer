@@ -799,44 +799,6 @@ def test_auto_fill_route_adds_unused_photos(auto_client, tmp_path):
         database.close()
 
 
-def test_auto_fill_route_uses_best_sort_when_requested(auto_client, tmp_path):
-    project_id, page_id, photo_ids = _seed_client(tmp_path, photo_count=4)
-    source = tmp_path / "route-source"
-    # Shrink the first three photos to small solids and make the last one a
-    # large sharp checkerboard, so it is the only high selection score.
-    for index in range(3):
-        _write_photo(source / f"photo_{index:02d}.jpg", 40, 30)
-    checker = Image.new("RGB", (200, 150))
-    checker.putdata(
-        [
-            (255, 255, 255) if (x + y) % 2 == 0 else (0, 0, 0)
-            for y in range(checker.height)
-            for x in range(checker.width)
-        ]
-    )
-    checker.save(source / "photo_03.jpg")
-    auto_client.post(
-        f"/projects/{project_id}/pages/{page_id}/layout",
-        data={"layout_key": "auto", "confirm": "1"},
-    )
-    auto_client.post(f"/projects/{project_id}/pages/{page_id}/assignments/clear")
-    auto_client.post(f"/projects/{project_id}/pages/{page_id}/auto/reflow")
-
-    response = auto_client.post(
-        f"/projects/{project_id}/pages/{page_id}/auto/fill",
-        data={"limit": 1, "sort": "best"},
-    )
-
-    assert response.status_code == 200
-    database = WorkspaceDatabase(data_dir() / "workspace.sqlite3")
-    try:
-        with database.connect() as connection:
-            assignments = AssignmentRepository(connection).list_by_page(page_id)
-    finally:
-        database.close()
-    assert [assignment.photo_id for assignment in assignments] == [photo_ids[3]]
-
-
 def test_auto_fill_control_rendered_only_with_unused_photos(auto_client, tmp_path):
     project_id, page_id, _photo_ids = _seed_client(tmp_path, photo_count=4)
     auto_client.post(

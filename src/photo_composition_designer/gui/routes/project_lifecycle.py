@@ -27,13 +27,10 @@ from photo_composition_designer.gui.page_size_options import (
     page_size_preset_options,
 )
 from photo_composition_designer.gui.routes.project_context import (
-    PHOTO_SORT_COOKIE,
     _error_redirect,
     _load_project,
     _project_context,
     _submit_detection_warmups,
-    resolve_photo_sort,
-    set_photo_sort_cookie,
 )
 from photo_composition_designer.gui.settings import GuiSettings
 from photo_composition_designer.gui.templating import TEMPLATES
@@ -284,7 +281,7 @@ def project_detail(
     detector: ObjectDetectorDependency,
     page: Annotated[int | None, Query(description="Selected page id.")] = None,
     photos: Annotated[str, Query(description="Photo inventory filter.")] = "unused",
-    sort: Annotated[str | None, Query(description="Photo inventory sort order.")] = None,
+    sort: Annotated[str, Query(description="Photo inventory sort order.")] = "date",
     error: str = "",
 ) -> HTMLResponse:
     """Show one project with its pages, source roots and photo inventory."""
@@ -326,17 +323,15 @@ def project_detail(
         notice = "Calendar page inserted."
     elif request.query_params.get("deleted") == "1":
         notice = "Calendar page deleted. Its photos returned to the unused pool."
-    effective_sort = resolve_photo_sort(sort, request.cookies.get(PHOTO_SORT_COOKIE))
     context = _project_context(
         database,
         aggregate,
         selected_page_id=page,
         photo_filter=photos,
-        photo_sort=effective_sort,
+        photo_sort=sort,
         error=error,
         notice=notice,
         settings=request.app.state.settings,
-        object_detector=detector,
     )
     _submit_detection_warmups(
         request,
@@ -345,14 +340,11 @@ def project_detail(
         aggregate.source_roots,
         detector,
     )
-    response = TEMPLATES.TemplateResponse(
+    return TEMPLATES.TemplateResponse(
         request,
         "project.html",
         {"page_title": aggregate.project.name, **context},
     )
-    if sort is not None:
-        set_photo_sort_cookie(response, effective_sort)
-    return response
 
 
 @router.post("/projects/{project_id}/rename", response_class=HTMLResponse)
