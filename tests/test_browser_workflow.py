@@ -902,6 +902,14 @@ def test_export_workflow(live_server, browser_page):
     page.get_by_role("link", name="Export photos").click()
     expect(page.get_by_role("heading", name="Export project")).to_be_visible()
 
+    # DPI also applies to a PDF-only export, so it must stay enabled (and be
+    # submitted) when JPG is unchecked; only JPEG quality is JPG-specific.
+    page.locator("#export-jpg").uncheck()
+    expect(page.locator("#export-dpi")).to_be_enabled()
+    expect(page.locator("#export-quality")).to_be_disabled()
+    page.locator("#export-jpg").check()
+    expect(page.locator("#export-quality")).to_be_enabled()
+
     page.get_by_role("button", name="Export pages").click()
     result = page.locator("#export-result")
     expect(result).to_contain_text("Exported 2 of 2 page(s)", timeout=60_000)

@@ -20,7 +20,7 @@ from photo_composition_designer.core.output_profile import OutputProfile
 from photo_composition_designer.core.settings import Settings
 from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.project.models import CalendarPage
-from photo_composition_designer.project.rendering import ProjectRenderingService
+from photo_composition_designer.project.rendering import PageRenderInput, ProjectRenderingService
 from photo_composition_designer.project.repositories import PageRepository
 from photo_composition_designer.render.object_detector import ObjectDetector
 from photo_composition_designer.render.page import PageComposer
@@ -238,6 +238,21 @@ class ProjectExporter:
             anniversaries_path=self._anniversaries_path,
         )
 
+    @staticmethod
+    def _render_input_at_dpi(render_input: PageRenderInput, dpi: int) -> PageRenderInput:
+        """Return ``render_input`` with its profile DPI replaced by ``dpi``.
+
+        Rendering at the requested DPI (instead of only stamping it as
+        metadata on save) keeps the physical page size unchanged.
+        """
+        profile = render_input.output_profile
+        if profile.size.dpi == dpi:
+            return render_input
+        return replace(
+            render_input,
+            output_profile=replace(profile, size=replace(profile.size, dpi=dpi)),
+        )
+
     def _save_page(
         self,
         image: Image.Image,
@@ -278,8 +293,10 @@ class ProjectExporter:
         dpi: int = 300,
         color_mode: str = "RGB",
     ) -> Path:
-        """Render one full page to an image file."""
-        image = self._service().render_page_image(connection, page)
+        """Render one full page to an image file at ``dpi``."""
+        service = self._service()
+        render_input = self._render_input_at_dpi(service.build_input(connection, page), dpi)
+        image = service.render_input(render_input)
         return self._save_page(
             image,
             page,
@@ -315,6 +332,10 @@ class ProjectExporter:
         continuous flipping of a top-bound, double-sided calendar: all fronts in
         order, then all backs after a single turn. The individual page images
         are always written in project order and are unaffected.
+
+        ``dpi`` overrides the project profile DPI for this export: pages are
+        rendered at ``dpi`` (and stamped with it), so the physical page size
+        is unchanged. Without ``dpi`` the profile DPI is used.
 
         ``color_mode`` selects CMYK or RGB for the JPEG pages and the PDF
         (PNG pages always stay RGB). The PDF is composed from lossless
@@ -364,6 +385,7 @@ class ProjectExporter:
                         warnings.append(f"page {page.page_index} could not be rendered: {error}")
                         continue
                     warnings.extend(page_warnings)
+                    render_input = self._render_input_at_dpi(render_input, effective_dpi)
                     try:
                         image = service.render_input(render_input)
                     except (OSError, ValueError) as error:

@@ -4,7 +4,8 @@
   var jpg = document.getElementById("export-jpg");
   var pdf = document.getElementById("export-pdf");
   var button = document.getElementById("export-submit");
-  var qualityFields = document.querySelectorAll(".export-quality-field input");
+  var dpiField = document.getElementById("export-dpi");
+  var qualityField = document.getElementById("export-quality");
   var form = document.getElementById("export-form");
   var result = document.getElementById("export-result");
   var progressLabel = document.querySelector("[data-export-progress]");
@@ -86,9 +87,14 @@
 
   function sync() {
     button.disabled = !(jpg.checked || pdf.checked);
-    qualityFields.forEach(function (field) {
-      field.disabled = !jpg.checked;
-    });
+    // JPEG quality only applies to JPG pages; DPI also applies to the PDF,
+    // so keep it enabled (and submitted) for PDF-only exports.
+    if (qualityField) {
+      qualityField.disabled = !jpg.checked;
+    }
+    if (dpiField) {
+      dpiField.disabled = !(jpg.checked || pdf.checked);
+    }
   }
 
   jpg.addEventListener("change", sync);

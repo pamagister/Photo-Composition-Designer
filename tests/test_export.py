@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import pytest
 from PIL import Image
 
 from photo_composition_designer.core.appdata import data_dir
+from photo_composition_designer.core.helpers import mm_to_px
+from photo_composition_designer.core.output_profile import OutputProfile
 from photo_composition_designer.db.schema import WorkspaceDatabase
 from photo_composition_designer.io.export import (
     ProjectExporter,
@@ -163,6 +166,37 @@ def test_render_project_writes_jpg_pages(tmp_path, monkeypatch):
     with Image.open(result.rendered[0]) as page:
         assert page.format == "JPEG"
         assert tuple(round(value) for value in page.info.get("dpi", (0, 0))) == (150, 150)
+
+
+def test_render_project_renders_at_overridden_dpi(tmp_path, monkeypatch):
+    """A local DPI override re-renders at that DPI, not only stamps metadata."""
+    database, project_id = _setup_project(tmp_path, monkeypatch)
+    exporter = ProjectExporter(database)
+
+    result = exporter.render_project(
+        project_id,
+        tmp_path / "dpi-override",
+        write_pdf=True,
+        write_pages=True,
+        image_format="JPEG",
+        jpeg_quality=80,
+        dpi=150,
+    )
+
+    profile = OutputProfile.default()  # 216x154 mm @ 300 dpi
+    expected_size = (mm_to_px(profile.size.width, 150), mm_to_px(profile.size.height, 150))
+    assert expected_size != profile.page_size_px()
+    with Image.open(result.rendered[0]) as page:
+        assert page.size == expected_size
+        assert tuple(round(value) for value in page.info.get("dpi", (0, 0))) == (150, 150)
+
+    # The PDF keeps the physical page size at the overridden DPI.
+    assert result.pdf_path is not None
+    match = re.search(rb"MediaBox\s*\[([^\]]+)\]", result.pdf_path.read_bytes())
+    assert match is not None
+    box = [float(value) for value in match.group(1).split()]
+    assert box[2] == pytest.approx(profile.size.width / 25.4 * 72, abs=1)
+    assert box[3] == pytest.approx(profile.size.height / 25.4 * 72, abs=1)
 
 
 def test_export_ignores_preview_trim(tmp_path, monkeypatch):

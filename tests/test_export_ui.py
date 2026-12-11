@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from datetime import datetime
@@ -237,6 +238,30 @@ def test_web_export_writes_ordered_pages_and_pdf(
     pdf_response = client.get(f"/projects/{project_id}/export/files?folder=run-one&name=output.pdf")
     assert pdf_response.status_code == 200
     assert pdf_response.headers["content-type"] == "application/pdf"
+
+
+def test_web_export_renders_at_overridden_dpi(
+    client: TestClient, gui_settings: GuiSettings, tmp_path: Path
+):
+    """The local DPI override re-renders pages/PDF at that DPI (profile is 100)."""
+    project_id, _ = _seed_project(gui_settings, tmp_path)
+
+    response = client.post(
+        f"/projects/{project_id}/export",
+        data={"folder": "dpi-override", "jpg": "1", "pdf": "1", "dpi": "200", "jpeg_quality": "90"},
+    )
+    assert response.status_code == 202
+    _wait_for_terminal(client, project_id)
+
+    output_dir = gui_settings.export_dir() / "dpi-override"
+    with Image.open(output_dir / "page_000.jpg") as page:
+        assert page.size == (mm_to_px(100, 200), mm_to_px(80, 200))
+        assert tuple(round(value) for value in page.info.get("dpi", (0, 0))) == (200, 200)
+    match = re.search(rb"MediaBox\s*\[([^\]]+)\]", (output_dir / "output.pdf").read_bytes())
+    assert match is not None
+    box = [float(value) for value in match.group(1).split()]
+    assert box[2] == pytest.approx(100 / 25.4 * 72, abs=1)
+    assert box[3] == pytest.approx(80 / 25.4 * 72, abs=1)
 
 
 def test_web_export_pdf_only_writes_no_page_images(
