@@ -74,8 +74,8 @@ uv run photo-composition-designer export 1
 Both commands use the project's stored output profile and page order. `render`
 writes PNG pages and, by default, a combined PDF; `export` always writes the
 PDF. Without `--output-dir` the output goes to
-`<data directory>/exports/project_<id>`. `--color-mode` selects CMYK (the
-default, for print) or RGB for the PDF; PNG pages always stay RGB.
+`<data directory>/exports/project_<id>`. Pages and PDF are written in RGB;
+the PDF uses the project profile's JPEG quality.
 
 ## `duplicate`
 

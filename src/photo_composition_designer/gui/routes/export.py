@@ -29,7 +29,6 @@ from photo_composition_designer.io.export import (
     ExportProgressTracker,
     ExportResult,
     ProjectExporter,
-    normalize_color_mode,
 )
 from photo_composition_designer.project.rendering import profile_from_project
 from photo_composition_designer.project.services import ProjectService
@@ -132,14 +131,9 @@ def _export_context(
     profile: OutputProfile | None = None,
     dpi: str = "",
     jpeg_quality: str = "",
-    color_mode: str = "CMYK",
 ) -> dict[str, object]:
     """Build the template context for export pages and fragments."""
     effective_profile = profile or OutputProfile.default()
-    try:
-        selected_color_mode = normalize_color_mode(color_mode)
-    except ValueError:
-        selected_color_mode = color_mode.strip().upper()
     default_folder = folder.strip() or str(_default_export_folder(settings, project_id))
     file_rows: list[dict[str, object]] = []
     pdf_url = ""
@@ -160,7 +154,6 @@ def _export_context(
         "export_root": settings.export_dir(),
         "dpi": dpi.strip() or str(effective_profile.size.dpi),
         "jpeg_quality": jpeg_quality.strip() or str(effective_profile.size.jpeg_quality),
-        "color_mode": selected_color_mode,
         "result": result,
         "file_rows": file_rows,
         "pdf_url": pdf_url,
@@ -273,7 +266,6 @@ def _background_export(
     image_format: str,
     jpeg_quality: int,
     dpi: int,
-    color_mode: str,
     pdf_continuous: bool,
     progress: ExportProgressTracker,
     jobs: ExportJobRegistry,
@@ -303,7 +295,6 @@ def _background_export(
             image_format=image_format,
             jpeg_quality=jpeg_quality,
             dpi=dpi,
-            color_mode=color_mode,
             pdf_continuous=pdf_continuous,
             progress=lambda completed, total: progress.update(project_id, completed, total),
         )
@@ -339,7 +330,6 @@ def _job_response(
         profile=profile,
         dpi=job.dpi,
         jpeg_quality=job.jpeg_quality,
-        color_mode=job.color_mode,
     )
     context["status"] = job.status
     if request.headers.get("HX-Request") == "true":
@@ -377,7 +367,6 @@ def run_export(
     pdf_continuous: Annotated[str, Form()] = "",
     dpi: Annotated[str, Form()] = "",
     jpeg_quality: Annotated[str, Form()] = "",
-    color_mode: Annotated[str, Form()] = "CMYK",
 ) -> HTMLResponse:
     """Export project pages as JPG files and/or a PDF into the chosen folder.
 
@@ -391,7 +380,6 @@ def run_export(
     profile = profile_from_project(project)
     requested_dpi = dpi.strip()
     requested_quality = jpeg_quality.strip()
-    requested_color_mode = color_mode.strip() or "CMYK"
     progress = request.app.state.export_progress
     jobs = request.app.state.export_jobs
     try:
@@ -401,18 +389,16 @@ def run_export(
             raise ValueError("Select at least one export format: JPG or PDF.")
         if pdf_continuous.strip() and not write_pdf:
             raise ValueError("Continuous-flip ordering requires the PDF format.")
-        effective_color_mode = normalize_color_mode(requested_color_mode)
         effective_dpi = int(requested_dpi) if requested_dpi else profile.size.dpi
         if effective_dpi < 1:
             raise ValueError("DPI must be at least 1")
-        if write_jpg:
-            effective_quality = (
-                int(requested_quality) if requested_quality else profile.size.jpeg_quality
-            )
-            if not 1 <= effective_quality <= 100:
-                raise ValueError("JPEG quality must be between 1 and 100")
-        else:
-            effective_quality = profile.size.jpeg_quality
+        # The JPEG quality drives the JPG pages and the PDF's JPEG encoding,
+        # so a PDF-only export uses the requested quality as well.
+        effective_quality = (
+            int(requested_quality) if requested_quality else profile.size.jpeg_quality
+        )
+        if not 1 <= effective_quality <= 100:
+            raise ValueError("JPEG quality must be between 1 and 100")
         requested_folder = folder.strip() or str(_default_export_folder(settings, project_id))
         target, relative_folder = _export_folder(settings, project_id, requested_folder)
     except (OSError, ValueError, ProjectError) as exc:
@@ -424,7 +410,6 @@ def run_export(
             profile=profile,
             dpi=requested_dpi,
             jpeg_quality=requested_quality,
-            color_mode=requested_color_mode,
         )
         return _export_response(
             request,
@@ -441,7 +426,6 @@ def run_export(
         folder=relative_folder,
         dpi=str(effective_dpi),
         jpeg_quality=str(effective_quality),
-        color_mode=effective_color_mode,
     )
     existing = jobs.start(project_id, job)
     if existing is not None:
@@ -462,7 +446,6 @@ def run_export(
             "JPEG",
             effective_quality,
             effective_dpi,
-            effective_color_mode,
             bool(pdf_continuous.strip()),
             progress,
             jobs,

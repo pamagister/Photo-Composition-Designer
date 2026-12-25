@@ -11,7 +11,6 @@ def run(
     project_id: int,
     *,
     output_dir: Path | None = None,
-    color_mode: str = "CMYK",
 ) -> int:
     """Export a project as rendered pages and a PDF."""
-    return render_run(project_id, output_dir=output_dir, pdf=True, color_mode=color_mode)
+    return render_run(project_id, output_dir=output_dir, pdf=True)
